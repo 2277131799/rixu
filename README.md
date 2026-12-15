@@ -1,3 +1,10 @@
+孩子的课程作业，本来目的是为了解决市面上日程管理软件收费、信息可能泄露风险的问题，就想着私人定制一个日程管理器。
+主要的功能就是集成了日程管理、四象限任务安排、待办事项提醒、备忘录、番茄钟、健康管理和财务管理、生理期管理，可以说市面上已经有的功能都被我抄完了
+但是考虑到手动一条一条输入太麻烦了，于是就想到能否借助AI助手帮自己代办，比如我只需要跟ai交代一下人物，AI代替我把事情办完了，我就可以省事。
+进一步引出了我对AI秘书这个功能的想法，我能不能像老板一样，每天起床就听秘书来汇报，晚上睡前再接收秘书替我总结日程、帮我快速安排明天的行程。
+目前具体实现还在构思中，欢迎各位大佬来体验，也希望各位能针对实际体验提供一些宝贵的建议，我将十分感谢！！！
+
+
 # 日序 · 个人生产力助手
 
 日序是 Windows PC 上运行的本地工作台。启动后，Edge 或 Chrome 会以独立应用窗口打开。界面、记录和提醒调度都运行在这台电脑上。
@@ -60,3 +67,70 @@ LM Studio 适配器使用模型列表接口发现模型，用 Chat Completions �
 - **public/** 包含桌面窗口界面。**start.mjs** 提供本机回环服务与桌面启动。
 - **lib/local-model.mjs** 负责本地模型适配和结构化指令校验。**desktop/focus-window.ps1** 提供 Windows 番茄钟置顶小窗。
 - 在源代码仓库运行 **node --test** 可验证简报去重、业务路由、番茄钟、睡眠和重点计算。
+
+
+
+A course project originally designed to address two pain points of commercial schedule management software: subscription fees and the risk of personal data leakage. The goal was to build a private, custom schedule manager.
+
+It integrates core functions including schedule management, Eisenhower Matrix task prioritization, to‑do reminders, note‑taking, Pomodoro timer, health tracking, personal finance tracking and menstrual cycle logging. In effect, it consolidates common features found in mainstream productivity applications.
+
+Manual entry for every item is tedious, so the idea emerged of an AI assistant that can handle tasks on the user’s behalf. Users simply describe their requirements in natural language, and the assistant executes the operations automatically.
+
+This further evolved into the concept of an AI secretary: the user receives a morning briefing on first opening the application, and an evening summary before bedtime, with the secretary reviewing completed work and arranging the next day’s schedule.
+
+Implementation details are still under development. Feedback and hands‑on suggestions from testers are highly welcome.
+
+# Rixu · Personal Productivity Assistant
+Rixu is a local workstation running on Windows PC. After startup, Edge or Chrome opens in a standalone application window. The interface, records and reminder scheduler all run locally on the host machine.
+
+## Running the Application
+1. On a Windows x64 computer, fully extract **Distribution Package.zip** into a folder with write permissions.
+2. Open the extracted **Rixu** folder and double‑click **Start Assistant.cmd**. The distribution package includes a bundled Node.js runtime. When running the source code directly, use Node.js 22 or later installed on your system.
+3. If the browser does not launch automatically, visit the [Local Workbench](http://127.0.0.1:43771). Keep the starter process running to maintain service availability. Stop the local service by closing the starter terminal or pressing Ctrl+C. Shut down any older running instance of Rixu before updating.
+
+The distribution package starts with an empty workspace. **.data/workspace.json** is created upon the first save. All records, including health, finance, cycle data and embedded images, are stored in this file. Copy the file as a backup after stopping the program. **runtime/LICENSE** within the package contains the license terms for the bundled Node.js runtime.
+
+## Usage
+- Switch views between a horizontal categorized list and Eisenhower Matrix cards. Cards support mouse dragging, scroll wheel and touch scrolling. Tap an item to mark it complete, postpone it or cancel it. Within the matrix view, long‑press a to‑do item for roughly one‑third of a second, then drag it to another quadrant. Items are sorted by date and start time.
+- Schedule cards span seven days in the past and future. Navigate between dates by clicking side cards, dragging the date bar, or swiping the schedule cards horizontally. Left and right arrow keys also work when the schedule card is focused.
+- The sidebar “Planning” shares the same schedule dataset as the to‑do list. Day view groups entries by start time; week view arranges entries in Monday‑to‑Sunday columns; month view displays items inside calendar cells for the whole month; year view shows all twelve months. Click a date to view all events for that day; newly created entries prefill the selected date.
+- A draggable, always‑on‑top Pomodoro floating window can launch alongside Windows startup. Once focus mode begins, the floating window displays remaining time across other applications and remains visible even when the main window is minimized. After each Pomodoro round ends, select “Rest”, “Continue” or “Finish”. The program waits for confirmation after rest periods as well. If rest duration is set to 0, the session resumes immediately. After the final configured round, you may choose to rest or finish. Closing the starter terminal terminates the floating window service. If the desktop floating window is unavailable when running directly from the browser, a fallback timer and selection popup appear inside the main application window.
+- The morning briefing triggers on the first launch of the day. The evening briefing runs within your configured time window while the application stays open. If the scheduled evening window is missed, open the secretary panel to request a summary manually. Each briefing is automatically delivered only once per day. Reminders for holidays, bill due dates, cycle alerts and other events are accessible on dedicated business pages or via secretary queries.
+- The floating secretary accepts natural‑language commands in Chinese. Examples: “today’s to‑dos”, “tomorrow’s schedule”, “this week’s Pomodoro statistics”, “this month’s sleep records”, “next payment due”, “add to‑do: weekly report tomorrow at 10:30”, “postpone weekly report to tomorrow”, “mark weekly report done”, “check in English vocabulary”, “log lunch intake: 350 kcal”, “start sleep logging”. Complex configuration options are available on dedicated setting pages. Speech output uses Chinese voice packs supported by your browser.
+
+## Connecting Local Inference Models
+Built‑in commands for schedules, task lists, Pomodoro and the secretary work without extra setup. To enable local AI inference, install LM Studio separately on the host computer and download a chat model that supports structured JSON output.
+1. Load the target model on LM Studio’s **Developer** page and start the local service.
+2. In Rixu’s “Secretary Settings”, select “OpenAI‑compatible (e.g. LM Studio)”. Enter the local service address as `http://127.0.0.1:1234`. Use the custom address if you modified the port in LM Studio.
+3. Click “Fetch Model List”, select the target model, or enter the model identifier exposed by the service directly. Click “Test Connection” to run a validation inference. After the test passes, enable “Use local model to parse commands” and save settings. Repeat this workflow when switching models.
+4. Submit multiple operations within one natural‑language prompt through the floating secretary. Example: “log an apple intake of 50 kcal; schedule an important urgent meeting named academic seminar for tomorrow at 12:00”. When referencing existing records, use the exact record name.
+
+For Ollama users, select the Ollama protocol on the same settings page. The default address is `http://127.0.0.1:11434`.
+
+The local model receives only the user’s current instruction, the current date and category constraints. The model returns an ordered list of business commands. The secretary invokes Rixu’s business tools sequentially and displays execution results in the chat panel. If one operation fails validation, the error reason is shown while all valid commands continue to run. When model mode is disabled, built‑in natural‑language commands still function.
+
+For LM Studio, you may enable “Start LM Studio and load model on demand” in Secretary Settings. Rixu checks the service status and loaded model on startup, when reopening the secretary panel, or when submitting a command. It will launch the service and load your configured model if necessary. A connection status indicator appears during the initial model load. If automatic connection fails, manually start the service and load the configured model in LM Studio’s Developer page, then return to the secretary panel and click “Reconnect”.
+
+### Local Model API
+Rixu’s API listens on `127.0.0.1:43771`. The following endpoints accept JSON request bodies.
+
+| Request | Purpose | Request Body Example |
+| --- | --- | --- |
+| `POST /api/secretary/model-list` | Retrieve available model identifiers from LM Studio | `{"protocol":"compatible","address":"http://127.0.0.1:1234"}` |
+| `POST /api/secretary/model-test` | Verify whether a specified model can return structured commands | `{"protocol":"compatible","address":"http://127.0.0.1:1234","name":"replace-with-model-id","autoStart":false}` |
+| `POST /api/secretary/config` | Save secretary configuration including the `model` object | Save via the settings page, or read the existing configuration with `GET /api/secretary` then update the `model` field. Include the `custom` field if custom prompts are enabled. |
+
+The LM Studio adapter discovers models via the model list endpoint and performs inference through Chat Completions with JSON Schema enforcement. Model compatibility is determined by the “Test Connection” result. References: [https://lmstudio.ai/docs/developer/openai-compat/models](https://lmstudio.ai/docs/developer/openai-compat/models) · [https://lmstudio.ai/docs/developer/openai-compat/structured-outputs](https://lmstudio.ai/docs/developer/openai-compat/structured-outputs) · [Ollama Structured Outputs](https://docs.ollama.com/capabilities/structured-outputs)
+
+## Statistical Definitions
+- Focus sessions are aggregated by calendar day, week, month or year. Focus blocks crossing midnight are split by date boundary. The current‑period daily average uses elapsed days within the period (including today). The previous‑period daily average uses all days of the completed cycle. Sleep entries are logged under the wake‑up date; averages are calculated only over days with valid records.
+- The health module estimates calorie targets using the adult Mifflin–St Jeor resting metabolic rate formula, combined with activity factors and body weight goals. Net daily intake equals calorie intake minus exercise expenditure. [Mifflin–St Jeor original study](https://pubmed.ncbi.nlm.nih.gov/2305711/?dopt=Abstract)
+- FIRE calculations begin at the user’s starting working age. Target principal equals annual expenditure divided by the withdrawal rate. Monthly net income equals monthly expenditure plus average monthly savings. The model assumes constant monthly spending during both working and retirement phases, with zero growth and zero inflation.
+- Predicted menstrual start dates are calculated from the most recent actual start date and the configured cycle length. If a payment due date exceeds the number of days in its target month, it falls on the last day of that month.
+
+## Project Structure
+- **lib/business.mjs**: Handles business queries and scheduling, invokes validation modules and commits changes to local storage. Business state changes also write immutable event records.
+- **lib/secretary.mjs**: Manages scheduled briefing triggers, briefing templates, runtime state and natural‑language command routing. All business mutations go through business interfaces.
+- **public/**: Contains desktop UI assets. **start.mjs**: Implements the local loopback service and desktop bootstrap logic.
+- **lib/local-model.mjs**: Implements adapters for local models and structured output validation. **desktop/focus-window.ps1**: Implements the always‑on‑top Pomodoro floating window for Windows.
+- Run **node --test** in the source repository to validate briefing deduplication, command routing, Pomodoro timers, sleep tracking and core calculation logic.
