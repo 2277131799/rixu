@@ -7,6 +7,7 @@
   <title>日序 · 个人生产力助手</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/journal.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -16,7 +17,8 @@
       <nav id="navigation" aria-label="业务模块"></nav>
       <div class="sidebar-foot">
         <button type="button" class="nav-item" data-view="settings" id="settings-nav">秘书设置</button>
-        <div class="local"><i></i> 本地工作台</div>
+        <button type="button" class="nav-item" data-action="workspace">账号与同步</button>
+        <div class="local"><i></i> <span id="workspace-label">本地工作台</span></div>
       </div>
     </aside>
     <main class="workspace">
@@ -24,7 +26,7 @@
       <div id="content" class="page" aria-live="polite"><p class="muted">正在连接本地工作台…</p></div>
     </main>
   </div>
-  <button type="button" class="floating" data-action="secretary" aria-label="打开秘书面板" title="打开秘书面板"><span id="floating-icon" aria-hidden="true">✦</span><span>秘书</span><i id="secretary-state"></i></button>
+  <button type="button" class="floating avatar-float" data-action="secretary" aria-label="打开秘书面板" title="打开秘书面板"><img src="/secretary-portrait.png" alt="" draggable="false"><span>秘书</span><i id="secretary-state"></i></button>
   <dialog id="editor" class="dialog" aria-labelledby="editor-title"></dialog>
   <dialog id="report" class="dialog report-dialog" aria-labelledby="report-title"></dialog>
   <aside id="focus-float" class="focus-float" aria-label="番茄钟小窗" hidden>

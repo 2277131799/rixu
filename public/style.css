@@ -230,7 +230,6 @@ textarea { resize: vertical; }
 .command-form { padding-top: 10px; margin-top: 9px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .command-form > div:first-of-type { display: flex; gap: 5px; }
 .command-form input { flex: 1; }
-#command-reply { font-size: 14px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .command-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
 .model-connection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; font-size: 13px; }
 .model-connection p { overflow-wrap: anywhere; }
@@ -476,7 +475,6 @@ textarea { resize: vertical; }
   box-shadow: 2px 3px 0 #d0e5f9;
 }
 .report-dialog .command-form label { font-weight: 650; }
-.report-dialog #command-reply { font-size: 16px; }
 
 .planner-toolbar { display: grid; gap: 15px; margin-bottom: 14px; padding: 13px 16px; }
 .planner-period, .planner-jump, .planner-range { display: flex; align-items: center; gap: 8px; }

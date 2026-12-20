@@ -159,20 +159,22 @@ function cycle({ data }) {
 function settings({ config }) {
   const custom = config.templates.custom ?? config.templates.concise
   const model = config.model
-  return heading('秘书设置', '晨间简报在当天首次打开时触发，晚间简报在设定时间展示。各业务提醒可随时主动查询。') +
+  return heading('秘书设置', '') +
     panel('呈报偏好', `<form class="form" data-form="settings"><div class="fields">
-      ${field('enabled', '开启秘书模式', config.enabled, { type: 'checkbox' })}${field('voice', '语音播报', config.voice, { type: 'checkbox' })}
+      ${field('persona', '问候风格', config.persona, { options: [['professional', '专业'], ['enthusiastic', '热情'], ['practical', '务实']] })}
+      ${field('enabled', '开启秘书模式', config.enabled, { type: 'checkbox' })}${field('voice', '秘书语音常开（Serena）', config.voice, { type: 'checkbox' })}
       ${field('evening', '晚间简报时间', config.evening, { type: 'time' })}${field('template', '秘书文案模板', config.template, { options: [['concise', '干练'], ['formal', '正式'], ['custom', '自定义']] })}
       <div id="custom-templates" class="template-fields" ${config.template === 'custom' ? '' : 'hidden'}>${[['morning', '晨间开头'], ['evening', '晚间开头'], ['query', '查询回复开头'], ['success', '操作成功回复']].map(([key, label]) => field('copy-' + key, label, custom[key], { optional: true, attrs: 'maxlength="200"' })).join('')}</div></div>
-      <section class="model-settings"><h3>本地推理模型</h3><p class="muted">启动本地模型服务后，填写地址和模型标识。秘书会将你的指令交给模型解析，再由业务模块处理。</p>
+      <section class="model-settings"><h3>本地推理模型</h3>
       <div class="fields">
-        ${field('modelEnabled', '使用本地模型解析指令', model.enabled, { type: 'checkbox' })}
+        ${field('modelEnabled', '使用本地模型生成提醒和解析指令', model.enabled, { type: 'checkbox' })}
         ${field('modelProtocol', '服务协议', model.protocol, { options: [['ollama', 'Ollama'], ['compatible', 'OpenAI 兼容（如 LM Studio）']] })}
         ${field('modelAddress', '本机服务地址', model.address, { optional: true, attrs: 'maxlength="160"' })}
         ${field('modelName', '模型标识', model.name, { optional: true, attrs: 'maxlength="150"' })}
         <label class="field" id="model-list-field" hidden><span>服务可用模型</span><select id="model-list-picker"></select></label>
         <div id="model-autostart" ${model.protocol === 'compatible' ? '' : 'hidden'}>${field('modelAutoStart', '按需启动 LM Studio 并加载模型', model.autoStart, { type: 'checkbox' })}</div>
       </div><div class="actions">${button('获取模型列表', 'model-list')}${button('测试连接', 'model-test')}<p id="model-test-result" role="status"></p></div></section>
+      ${config.voice && !config.voiceAvailable ? '<p class="muted">当前安装缺少 Serena 离线语音包。</p>' : ''}
       <p class="form-error" aria-live="polite"></p><button type="submit" class="button primary">保存设置</button></form>`, '', 'settings-panel')
 }
 

@@ -1,5 +1,6 @@
 import { badge, button, esc, field, form, go, ico, names, numeric, quadrants, shift } from './ui.js'
 import { focusChoices, views } from './views.js'
+import { catalogEditor, catalogItemEditor, catalogList, healthEditor, healthPage, ledgerEditor, ledgerPage, quantityEditor, statementPreview, updateEnergy } from './journal.js'
 
 const $ = (selector) => document.querySelector(selector)
 const page = $('#content')
@@ -10,6 +11,7 @@ const focusFloat = $('#focus-float')
 const state = {
   view: 'home', today: '', data: null, config: null, focusPeriod: 'day', sleepPeriod: 'week', offset: 0,
   plannerPeriod: 'week', plannerDate: '',
+  ledgerTab: 'ledger', ledgerPeriod: 'day', ledgerLines: ['income', 'expense', 'net'], ledgerDate: '', healthDate: '',
   mode: localStorage.getItem('desk-task-mode') === 'list' ? 'list' : 'cards', category: '*', taskStatus: 'open', noteType: '*',
 }
 let version = 0
@@ -27,10 +29,79 @@ let secretaryState = 'idle'
 let suppressClickUntil = 0
 let commandSequence = 0
 let modelConnection = { key: '', status: 'checking', message: '' }
+let catalog = null
+let statement = null
+let greeting
+let greetingKey = ''
+let panelVisit = 0
+let conversationText = ''
+let workspaceReady = false
+let workspaceVersion = 0
+let startupLogin = false
+let currentAccount = ''
+let lastCloudUpdate = null
 
-async function api(path, data) {
-  const response = await fetch('/api/' + path, data === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+function paintJournal() {
+  page.innerHTML = state.view === 'finance' ? ledgerPage(state.data.ledger, state.data, state, views.finance) : healthPage(state.data)
+}
+
+function paintCatalog() {
+  editorView(...catalogEditor(state.data, catalog))
+}
+
+function displayWorkspace(info) {
+  currentAccount = info.email
+  lastCloudUpdate = info.updates
+  $('#workspace-label').textContent = info.email ? '已登录' + (info.conflict ? ' · 需处理冲突' : '') : '本地工作台'
+  $('[data-action="workspace"]').textContent = info.email ? '账号与同步' : '邮箱登录'
+}
+
+function showWorkspace(info) {
+  displayWorkspace(info)
+  const controls = (label, command) => button(label, 'workspace-action', `data-command="${command}"`, 'compact')
+  const status = info.conflict || info.error || info.message || (info.last ? '最近同步 ' + new Date(info.last).toLocaleString('zh-CN') : '')
+  const messages = `<p class="muted" role="status">${esc(status)}</p>`
+  const config = `<details ${info.configured ? '' : 'open'}><summary>连接同步项目</summary><form class="form" data-form="workspace" data-command="configure"><div class="fields">${field('url', 'Supabase 项目地址', info.url, { type: 'url' })}${field('key', '项目可发布密钥', '', { attrs: 'autocomplete="off" placeholder="sb_publishable_…"' })}</div><p class="form-error" role="status"></p><button class="button primary" type="submit">保存项目</button></form></details>`
+  const auth = `<form class="form" data-form="workspace" data-command="login"><div class="fields">${field('email', '邮箱', '', { type: 'email', attrs: 'autocomplete="username"' })}${field('password', '密码', '', { type: 'password', attrs: 'autocomplete="current-password" minlength="8" maxlength="128"' })}</div><p class="form-error" role="status"></p><div class="sync-controls"><button class="button primary" type="submit" value="login">登录</button><button class="button" type="submit" value="register">创建账号</button></div></form>`
+  const signedIn = `<p>${esc(info.email)}</p>${messages}<div class="sync-controls">${controls('立即同步', 'sync')}${controls('导入本机旧工作区', 'migrate')}${controls('退出账号', 'logout')}${info.conflict ? controls('保留本机版本', 'local') + controls('使用云端版本', 'cloud') : ''}</div>`
+  editorView(info.email ? '账号与同步' : '邮箱登录', `<div id="workspace-panel">${info.email ? signedIn : messages + (info.configured ? auth : '<p>连接同一个同步项目后，即可在不同设备用邮箱登录。</p>') + config + button('继续本地使用', 'close-editor', '', 'subtle')}</div>`)
+}
+
+async function enterWorkspace(info) {
+  workspaceVersion++
+  workspaceReady = false
+  if (dialog.open) dialog.close()
+  dialog.replaceChildren()
+  opening = true
+  reports = []
+  report = null
+  commandDraft = ''
+  conversationText = ''
+  resetGreeting()
+  displayWorkspace(info)
+  await load('home')
+  workspaceReady = true
+  warmGreeting()
+  void tick()
+}
+
+async function refreshWorkspace() {
+  try {
+    if (!workspaceReady) return
+    const info = await api('workspace')
+    if (info.busy) return
+    if (info.email !== currentAccount) return await enterWorkspace(info)
+    const changed = Boolean(info.email && info.updates !== lastCloudUpdate)
+    if (!changed || (!editor.open && !dialog.open && !page.contains(document.activeElement))) {
+      displayWorkspace(info)
+      if (changed) await load()
+    }
+  } catch { /* Local status is refreshed again on the next poll. */ }
+}
+
+async function api(path, data, signal) {
+  const response = await fetch('/api/' + path, data === undefined ? { signal } : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal,
   })
   const result = await response.json()
   if (!response.ok) throw new Error(result.error ?? '应用请求失败。')
@@ -46,7 +117,6 @@ const apply = (module, action, args = {}) => api('business/' + module, { action,
 const nav = (view) => `<button type="button" class="nav-item" data-view="${view}" aria-label="${names[view]}">${ico(view)}<span>${names[view]}</span></button>`
 $('#navigation').innerHTML = nav('home') + '<div class="nav-label">业务模块</div>' + Object.keys(names).slice(1, -1).map(nav).join('')
 $('#settings-nav').innerHTML = ico('settings') + '<span>秘书设置</span>'
-$('#floating-icon').innerHTML = ico('habits')
 
 function toast(message) {
   const target = $('#toast')
@@ -65,8 +135,12 @@ Object.defineProperty(window, 'deskSecretary', { get: () => ({
   status: secretaryState, summary: (report ?? manual)?.summary ?? '', snapshot: structuredClone((report ?? manual)?.snapshot ?? null),
 }) })
 function syncConfig(config) {
+  const key = JSON.stringify([config.enabled, config.voice, config.voiceAvailable, config.persona, config.model])
+  if (key !== greetingKey) { resetGreeting(); greetingKey = key }
   state.config = config
   document.querySelectorAll('.floating,.top-secretary').forEach((control) => { control.hidden = !config.enabled })
+  window.rixuDesktop?.setVisible(config.enabled)
+  if (workspaceReady) warmGreeting()
 }
 async function load(view = state.view) {
   const current = ++version
@@ -78,6 +152,10 @@ async function load(view = state.view) {
     dataRequest = Promise.all([query('today'), query('focus', 'day'), query('habits'), query('sleep', 'week')])
   } else if (view === 'planner') {
     dataRequest = query('planner', state.plannerPeriod, state.plannerDate)
+  } else if (view === 'finance') {
+    dataRequest = Promise.all([query('finance'), query('ledger', state.ledgerPeriod, state.ledgerDate)]).then(([finance, ledger]) => ({ ...finance, ledger }))
+  } else if (view === 'health') {
+    dataRequest = query('health', undefined, state.healthDate)
   } else if (view !== 'settings') {
     dataRequest = query(view, view === 'focus' ? state.focusPeriod : view === 'sleep' ? state.sleepPeriod : undefined)
   }
@@ -104,7 +182,8 @@ async function load(view = state.view) {
   })
   $('#breadcrumb').innerHTML = '工作台 <span> / </span> ' + names[view]
   $('#top-date').textContent = new Date(state.today + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })
-  page.innerHTML = views[view](state)
+  if (['health', 'finance'].includes(view)) paintJournal()
+  else page.innerHTML = views[view](state)
   if (view === 'schedule') centerDate(false)
   updateTimer()
 }
@@ -117,6 +196,7 @@ async function openPlanner(period, date, focusSelector) {
 function editorView(title, content) {
   editor.innerHTML = `<header class="dialog-head"><h2 id="editor-title">${title}</h2><button class="icon-button" type="button" data-action="close-editor" aria-label="关闭">${ico('close')}</button></header><div class="dialog-body">${content}</div>`
   if (!editor.open) editor.showModal()
+  updateEnergy(editor.querySelector('form'))
 }
 const fieldDate = (name, label, value, optional = false) => field(name, label, value, { type: 'date', optional })
 const fieldTime = (name, label, value, optional = false) => field(name, label, value, { type: 'time', optional })
@@ -160,8 +240,8 @@ async function showRecord(module, id, kind, defaults = {}) {
       const p = data.profile ?? {}
       title = '设置体重与热量目标'
       command = 'profile'
-      fields = numeric('weight', '当前体重（kg）', p.weight ?? '', 25, 400, 0.1) + numeric('target', '目标体重（kg）', p.target ?? '', 25, 400, 0.1) +
-        numeric('height', '身高（cm）', p.height ?? '', 90, 250, 0.1) + numeric('age', '年龄', p.age ?? '', 18, 100) +
+      fields = numeric('weight', '当前体重（kg）', data.weight ?? p.weight ?? '', 25, 400, 0.1) + numeric('target', '目标体重（kg）', p.target ?? '', 25, 400, 0.1) +
+        numeric('height', '身高（cm）', data.height ?? p.height ?? '', 90, 250, 0.1) + numeric('age', '年龄', p.age ?? '', 18, 100) +
         field('sex', '代谢公式参数', p.sex ?? 'female', { options: [['female', '女性'], ['male', '男性']] }) +
         field('activity', '日常活动量', p.activity ?? 1.2, { options: [[1.2, '久坐'], [1.375, '轻度活动'], [1.55, '中度活动'], [1.725, '较高活动'], [1.9, '高强度活动']] }) +
         numeric('weeks', '目标周期（周）', p.weeks ?? 12, 2, 208) + numeric('exerciseGoal', '日运动消耗目标（千卡，0 为关闭）', p.exerciseGoal ?? 0, 0, 5000)
@@ -215,12 +295,90 @@ async function delayForm(id, via) {
   editorView('延后事项', form(via || 'tasks', 'delay', fieldDate('date', '新的日期', date) + fieldTime('time', '新的开始时间（可选）', item.time, true), '确认延后', id))
 }
 
-function speak(text) {
-  if (!state.config?.enabled || !state.config?.voice || !('speechSynthesis' in window)) return
-  window.speechSynthesis.cancel()
-  const speech = new SpeechSynthesisUtterance(text)
-  speech.lang = 'zh-CN'
-  window.speechSynthesis.speak(speech)
+let speechPlayback
+function stopSpeech() {
+  speechPlayback?.abort()
+  speechPlayback = null
+}
+
+async function prepareSpeech(text, signal) {
+  const response = await fetch('/api/secretary/speech', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal,
+  })
+  if (!response.ok) throw new Error((await response.json()).error ?? '语音合成失败。')
+  return response.blob()
+}
+
+async function playSpeech(blob, started) {
+  stopSpeech()
+  const playback = new AbortController()
+  speechPlayback = playback
+  const url = URL.createObjectURL(blob)
+  const audio = new Audio(url)
+  try {
+    await new Promise((resolve, reject) => {
+      audio.onended = resolve
+      audio.onerror = () => reject(new Error('音频无法播放。'))
+      playback.signal.addEventListener('abort', resolve, { once: true })
+      audio.play().then(() => { if (!playback.signal.aborted) started() }, reject)
+    })
+  } catch (error) {
+    if (!playback.signal.aborted) toast(error.name === 'NotAllowedError' ? '浏览器阻止了语音播放，请允许此站点播放声音。' : error.message)
+  } finally {
+    audio.pause()
+    URL.revokeObjectURL(url)
+    if (speechPlayback === playback) speechPlayback = null
+  }
+}
+
+function paintGreeting() {
+  const bubble = $('#greeting-text')
+  if (bubble) bubble.textContent = conversationText || greeting?.text || '正在整理提醒…'
+}
+
+function resetGreeting() {
+  greeting?.controller.abort()
+  greeting = null
+  stopSpeech()
+}
+
+function warmGreeting() {
+  if (greeting || !workspaceReady || !state.config?.enabled) return greeting
+  const draft = { controller: new AbortController(), text: '', blob: null, played: false, error: '' }
+  greeting = draft
+  const { signal } = draft.controller
+  const withVoice = state.config.voice && state.config.voiceAvailable
+  draft.ready = (async () => {
+    try {
+      const { text } = await api('secretary/greeting', {}, signal)
+      if (greeting !== draft) return
+      draft.text = text
+      paintGreeting()
+      if (withVoice) draft.blob = await prepareSpeech(text, signal)
+    } catch (error) {
+      if (!signal.aborted) {
+        if (!draft.text) { draft.text = '老板，暂时无法整理提醒。'; paintGreeting() }
+        else draft.error = error.message
+      }
+    }
+  })()
+  return draft
+}
+
+async function presentGreeting(visit) {
+  const draft = warmGreeting()
+  if (!draft || draft.played) return
+  await draft.ready
+  if (visit !== panelVisit || !dialog.open || greeting !== draft || conversationText || !state.config?.voice) return
+  if (draft.error) toast(draft.error)
+  if (draft.blob) await playSpeech(draft.blob, () => { draft.played = true; draft.blob = null })
+}
+
+async function refreshReminder(sequence) {
+  const { text } = await api('secretary/greeting', {})
+  if (!dialog.open || sequence !== commandSequence) return
+  conversationText = text
+  paintGreeting()
 }
 function reportRows(items, commands = true) {
   return items.length ? items.map((task) => `<div class="brief-row"><span><strong>${esc(task.title)}</strong><small>${task.date} ${task.time || '全天'}</small></span>${commands && task.status === 'open' ? `<div>${button('完成', 'quick-complete', `data-id="${task.id}"`, 'compact')}${button('延后', 'delay', `data-id="${task.id}" data-via="secretary"`, 'compact')}</div>` : ''}</div>`).join('') : '<p class="muted">暂无记录</p>'
@@ -255,7 +413,7 @@ async function checkModelConnection() {
     if (modelConnection === check && key === modelKey()) paintModelConnection()
   }
 }
-function showReport(result, speakNow = false, keepCommand = '') {
+function showReport(result, keepCommand = '') {
   report = result
   syncStatus(result.status)
   const { snapshot, kind } = result
@@ -264,9 +422,9 @@ function showReport(result, speakNow = false, keepCommand = '') {
   const title = isManual ? '秘书面板' : evening ? '晚间简报' : '晨间简报'
   const { calories } = snapshot
   dialog.innerHTML = `<header class="dialog-head"><div><div class="brief-mark">${ico('habits')}</div><h2 id="report-title">${title}</h2></div><button type="button" class="icon-button" data-action="close-report" aria-label="关闭">${ico('close')}</button></header>
-    <div class="dialog-body">${reports.length > 1 ? `<div class="segments report-tabs">${reports.map(({ kind: tab }) =>
+    <div class="dialog-body">${reports.length && (reports.length > 1 || isManual) ? `<div class="segments report-tabs">${reports.map(({ kind: tab }) =>
       button(tab === 'evening' ? '晚间简报' : '晨间简报', 'report-tab', `data-value="${tab}" aria-pressed="${tab === kind}"`)).join('')}</div>` : ''}
-    <p class="brief-intro">${esc(result.template)}</p><p class="brief-summary">${esc(result.summary)}</p>
+    <details class="brief-details"><summary>${isManual ? '查看安排' : '简报详情'}</summary>
     ${evening ? `<div class="brief-block"><h3>今日已完成</h3>${reportRows(snapshot.done, false)}</div>
       <div class="brief-block"><h3>逾期待办</h3>${reportRows(snapshot.overdue)}</div><div class="brief-block"><h3>今日延后</h3>${reportRows(snapshot.delayed)}</div>
       <div class="brief-block"><h3>热量收支</h3><p>摄入 ${calories.intake} 千卡 · ${calories.intakeStatus}${calories.intakeGoal ? '（预算 ' + calories.intakeGoal + ' 千卡）' : ''}</p>
@@ -274,33 +432,39 @@ function showReport(result, speakNow = false, keepCommand = '') {
       <div class="actions">${button('安排明日事项', 'tomorrow')}${button('撰写今日复盘', 'reflection')}${button('开启睡眠记录', 'quick-sleep')}</div>` :
       `<div class="brief-block"><h3>高优先级</h3>${reportRows(snapshot.priority)}</div><div class="brief-block"><h3>今日待办</h3>${reportRows(snapshot.pending.filter((task) => !snapshot.priority.some((item) => item.id === task.id)))}</div>
       <div class="brief-block"><h3>最近开始</h3>${reportRows(snapshot.upcoming, false)}</div>`}
-    <div class="actions">${go(evening ? '打开清单' : '打开日程', evening ? 'tasks' : 'schedule')}${evening ? go('打开健康', 'health') : ''}${isManual ? button('查看今日收尾', 'manual-evening', '', 'compact subtle') : ''}${button('标记已知', 'ack', '', 'compact subtle')}</div>
+    <div class="actions">${go(evening ? '打开清单' : '打开日程', evening ? 'tasks' : 'schedule')}${evening ? go('打开健康', 'health') : ''}${isManual ? button('查看今日收尾', 'manual-evening', '', 'compact subtle') : button('标记已知', 'ack', '', 'compact subtle')}</div></details>
     ${modelKey() ? `<div class="model-connection"><p id="model-connection" role="status"></p>${button('重新连接', 'model-reconnect', 'hidden', 'compact')}</div>` : ''}
-    <form class="command-form" data-form="command"><label for="secretary-command">指令</label><div><input name="text" id="secretary-command" maxlength="300" value="${esc(keepCommand)}" placeholder="例如：本周番茄统计、下次还款" required><button type="submit" class="button primary">发送</button></div>
-    <div id="command-reply" aria-live="polite"></div></form></div>`
+    <form class="command-form" data-form="command"><div><input name="text" id="secretary-command" aria-label="给秘书发指令" maxlength="300" value="${esc(keepCommand)}" placeholder="例如：本周番茄统计、下次还款" required><button type="submit" class="button primary">发送</button></div></form>
+    <div class="pet-greeting"><img src="/secretary-portrait.png" alt="" draggable="false"><div class="pet-bubble"><p id="greeting-text" aria-live="polite"></p></div></div></div>`
+  paintGreeting()
   const opened = !dialog.open
-  if (opened) dialog.showModal()
+  if (opened) {
+    dialog.showModal()
+    void presentGreeting(++panelVisit)
+  }
   if (opened || modelConnection.key !== modelKey()) void checkModelConnection()
   else paintModelConnection()
-  if (speakNow) speak(result.template + ' ' + result.summary)
 }
 async function refreshReport() {
   const current = report
   const latest = await api('secretary?kind=' + (current?.kind ?? 'manual'))
   if (latest.report.kind === 'manual') manual = latest.report
-  if (dialog.open && current === report) showReport(latest.report, false, $('#secretary-command')?.value ?? '')
+  if (dialog.open && current === report) showReport(latest.report, $('#secretary-command')?.value ?? '')
 }
 function presentDue(due) {
   if (!due.length) return
   commandDraft = $('#secretary-command')?.value ?? commandDraft
   reports = [...reports.filter((item) => !due.some(({ kind }) => item.kind === kind)), ...due]
-  showReport(due[0], true, commandDraft)
+  if (dialog.open && !dialog.querySelector('form[aria-busy="true"]')) showReport(due[0], commandDraft)
+  else if (!dialog.open) syncStatus('announcing')
 }
 async function tick() {
-  if (running) return
+  if (running || !workspaceReady) return
   running = true
+  const workspace = workspaceVersion
   try {
     const info = await api('ready')
+    if (workspace !== workspaceVersion) return
     if (state.today && info.today !== state.today) {
       state.today = info.today
       if (!editor.open && state.view !== 'settings' && !page.contains(document.activeElement)) await load()
@@ -308,6 +472,7 @@ async function tick() {
     reports = reports.filter((item) => item.date === info.today)
     const trigger = opening ? 'open' : 'clock'
     const due = await api('secretary/due', { trigger })
+    if (workspace !== workspaceVersion) return
     opening = false
     presentDue(due)
   } catch (error) {
@@ -392,13 +557,65 @@ async function formValues(node) {
 }
 document.addEventListener('submit', async (event) => {
   const node = event.target
+  if (node.dataset.form === 'workspace') {
+    event.preventDefault()
+    const buttons = [...node.querySelectorAll('button[type=submit]')]
+    if (buttons.some((item) => item.disabled)) return
+    const action = event.submitter?.value || node.dataset.command
+    buttons.forEach((item) => { item.disabled = true })
+    try {
+      const previous = currentAccount
+      const values = Object.fromEntries(new FormData(node))
+      if (node.elements.password) node.elements.password.value = ''
+      const info = await api('workspace', { action, ...values })
+      if (previous !== info.email) {
+        startupLogin = false
+        editor.close()
+        await enterWorkspace(info)
+        if (info.conflict || info.error) showWorkspace(info)
+      } else showWorkspace(info)
+    } catch (error) { node.querySelector('.form-error').textContent = error.message }
+    finally { buttons.forEach((item) => { item.disabled = false }) }
+    return
+  }
+  if (['statement-file', 'statement-confirm'].includes(node.id)) {
+    event.preventDefault()
+    const submit = node.querySelector('button[type=submit]')
+    if (submit.disabled) return
+    submit.disabled = true
+    const message = node.querySelector('.form-error')
+    try {
+      if (node.id === 'statement-file') {
+        const file = node.elements.file.files[0]
+        if (!file || !/\.xlsx$/i.test(file.name) || file.size > 4 * 1024 * 1024) throw new Error('请选择 4 MB 以内的 .xlsx 工作簿。')
+        message.textContent = '正在读取并分类账单…'
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result.split(',')[1])
+          reader.onerror = () => reject(new Error('无法读取工作簿。'))
+          reader.readAsDataURL(file)
+        })
+        statement = await api('ledger/statement', { file: data, useModel: node.elements.useModel.checked })
+        if (editor.open && node.isConnected) editorView('核对待导入流水', statementPreview(statement, state.data.ledger))
+      } else {
+        const selections = [...node.querySelectorAll('tbody select')]
+        const entries = statement.entries.map((item, index) => ({ ...item, category: selections[index].value, account: node.elements.account.value }))
+        const result = await apply('ledger', 'import', { key: statement.key, entries })
+        editor.close()
+        await load()
+        toast('已导入 ' + result.count + ' 条流水')
+      }
+    } catch (error) { message.textContent = error.message }
+    finally { submit.disabled = false }
+    return
+  }
   if (!node.dataset.form) return
   event.preventDefault()
   const submit = node.querySelector('button[type=submit]')
   if (submit.disabled) return
   submit.disabled = true
-  const errorOutput = node.querySelector('.form-error') ?? $('#command-reply')
-  errorOutput.textContent = ''
+  const errorOutput = node.querySelector('.form-error')
+  if (errorOutput) errorOutput.textContent = ''
   try {
     const args = await formValues(node)
     const { module, command } = node.dataset
@@ -408,7 +625,7 @@ document.addEventListener('submit', async (event) => {
       await api('secretary/config', args)
       if (!args.enabled) {
         reports = []
-        window.speechSynthesis?.cancel()
+        stopSpeech()
       }
       await load('settings')
       toast('秘书设置已保存')
@@ -416,41 +633,78 @@ document.addEventListener('submit', async (event) => {
     } else if (node.dataset.form === 'command') {
       const seq = ++commandSequence
       syncStatus('busy')
-      errorOutput.textContent = state.config.model.enabled ? '正在解析并处理指令…' : '正在处理指令…'
+      node.setAttribute('aria-busy', 'true')
+      stopSpeech()
+      conversationText = '正在处理指令…'
+      paintGreeting()
       const result = await api('secretary/command', args)
       if (!dialog.open || seq !== commandSequence) return
       if (result.changed) {
         await load()
+        if (seq !== commandSequence || !dialog.open) return
+        const failed = result.steps?.filter((step) => step.failed) ?? []
+        if (failed.length) { conversationText = failed.map((step) => step.message).join(' '); paintGreeting() }
+        else { conversationText = ''; paintGreeting(); void refreshReminder(seq).catch(() => {}) }
         await refreshReport()
+      } else {
+        if (result.report) showReport(result.report, args.text)
+        conversationText = result.report?.summary ?? result.message
+        paintGreeting()
       }
-      if (result.report) showReport(result.report, false, args.text)
-      const reply = $('#command-reply')
-      reply.textContent = result.message
-      const pages = result.pages ?? (result.page ? [result.page] : [])
-      const links = pages.filter((view) => names[view]).map((view) => go('打开' + names[view], view))
-      if (links.length) reply.insertAdjacentHTML('beforeend', '<div class="command-links">' + links.join('') + '</div>')
-      speak(result.message)
       syncStatus(report?.status ?? 'idle')
     } else {
       if (module === 'secretary') {
         const result = await api('secretary/quick', { module: 'tasks', action: command, args })
         toast(result.message)
       } else {
+        if (module === 'health' && command === 'catalog-item' && !args.image && args.id && !args.removeImage) args.image = state.data[args.kind].find((item) => item.id === args.id)?.image ?? ''
         await apply(module, command, args)
         if (module === 'focus') void syncFocus()
         toast(command === 'start' && module === 'focus' ? '番茄钟已开始' : '已保存')
       }
-      if (editor.open) editor.close()
+      const returnToCatalog = editor.open && module === 'health' && catalog && ['catalog-item', 'catalog-delete'].includes(command)
+      if (editor.open && !returnToCatalog) editor.close()
       await load()
+      if (returnToCatalog) paintCatalog()
       if (dialog.open) await refreshReport()
     }
   } catch (error) {
-    errorOutput.textContent = error.message
-    if (node.dataset.form === 'command') syncStatus(report?.status ?? 'idle')
-  } finally { submit.disabled = false }
+    if (node.dataset.form === 'command') {
+      if (dialog.open && node.isConnected) {
+        conversationText = error.message
+        paintGreeting()
+        syncStatus(report?.status ?? 'idle')
+      }
+    } else if (errorOutput) errorOutput.textContent = error.message
+    else toast(error.message)
+  } finally { submit.disabled = false; node.removeAttribute('aria-busy') }
 })
 
 document.addEventListener('change', (event) => {
+  const target = event.target
+  const repaint = () => paintJournal()
+  if (target.dataset.journalDate && target.value) {
+    if (target.dataset.journalDate === 'finance') state.ledgerDate = target.value
+    else state.healthDate = target.value
+    void load().catch((error) => toast(error.message))
+  }
+  if (target.dataset.trend) {
+    state.ledgerLines = [...page.querySelectorAll('[data-trend]:checked')].map((input) => input.dataset.trend)
+    repaint()
+    page.querySelector(`[data-trend="${target.dataset.trend}"]`)?.focus()
+  }
+  const node = target.form
+  const options = (input, values) => { input.replaceChildren(...values.map(([value, label]) => new Option(label, value))) }
+  if (node?.dataset.module === 'ledger' && node.dataset.command === 'account' && target.name === 'group') options(node.elements.type, state.data.ledger.accountTypes[target.value].map((value) => [value, value]))
+  if (node?.dataset.module === 'ledger' && node.dataset.command === 'entry' && target.name === 'type') {
+    options(node.elements.category, [['', '未分类'], ...state.data.ledger.categories.filter((item) => item.type === target.value).map((item) => [item.id, item.name])])
+    node.elements.to.disabled = target.value !== 'transfer'
+  }
+  if (node?.dataset.module === 'health' && node.dataset.command === 'record' && target.name === 'type') {
+    node.elements.meal.disabled = target.value === 'exercise'
+    if (target.value === 'exercise') node.elements.meal.value = ''
+  }
+  updateEnergy(node)
   if (event.target.id === 'model-list-picker' && event.target.value) {
     $('[name=modelName]').value = event.target.value
     $('#model-test-result').textContent = '已填入模型标识。可先测试连接，再保存设置。'
@@ -476,6 +730,13 @@ document.addEventListener('change', (event) => {
     }
   }
 })
+document.addEventListener('input', (event) => {
+  if (event.target.matches('.catalog-search')) {
+    catalog.search = event.target.value
+    $('.catalog-items').innerHTML = catalogList(state.data, catalog)
+  }
+  if (event.target.name === 'quantity') updateEnergy(event.target.form)
+})
 document.addEventListener('click', async (event) => {
   if (Date.now() < suppressClickUntil && event.target.closest('#content')) {
     event.preventDefault()
@@ -492,6 +753,46 @@ document.addEventListener('click', async (event) => {
       return
     }
     switch (action) {
+      case 'workspace': return showWorkspace(await api('workspace'))
+      case 'workspace-action': {
+        if (['local', 'cloud', 'migrate'].includes(command) && !window.confirm(({ local: '用这台电脑的工作区替换云端版本？', cloud: '用云端工作区替换这台电脑的账号数据？', migrate: '将本机旧工作区合并到当前账号，并同步到云端？' })[command])) return
+        control.disabled = true
+        try {
+          const info = await api('workspace', ['local', 'cloud'].includes(command) ? { action: 'resolve', choice: command } : { action: command })
+          if (command === 'logout') await enterWorkspace(info)
+          else await load()
+          showWorkspace(info)
+        } catch (error) { showWorkspace(await api('workspace')); toast(error.message) }
+        finally { control.disabled = false }
+        return
+      }
+      case 'journal-ledger-tab': state.ledgerTab = value; return paintJournal()
+      case 'journal-period': state.ledgerPeriod = value; return await load()
+      case 'journal-editor': {
+        if (module === 'health') catalog = null
+        return editorView(...(module === 'ledger' ? ledgerEditor(state.data.ledger, kind, id) : healthEditor(state.data, kind, id)))
+      }
+      case 'journal-catalog':
+        catalog = { kind, meal: control.dataset.meal, tab: 'all', search: '' }
+        return paintCatalog()
+      case 'journal-catalog-tab': catalog.tab = value; catalog.search = ''; return paintCatalog()
+      case 'journal-custom': return editorView(...catalogItemEditor(state.data, kind, id))
+      case 'journal-pick': return editorView(...quantityEditor(state.data, kind, id, control.dataset.meal))
+      case 'journal-portion': {
+        control.disabled = true
+        try {
+          await apply('health', 'catalog-record', { kind, item: id, meal: control.dataset.meal, date: state.data.anchor, quantity: 1 })
+          editor.close()
+          await load()
+          toast('已记 1 份套餐')
+        } finally { control.disabled = false }
+        return
+      }
+      case 'journal-delete': {
+        const catalogKind = ['foods', 'sports', 'presets'].includes(kind)
+        const command = module === 'ledger' ? kind + '-delete' : catalogKind ? 'catalog-delete' : kind === 'measurement' ? 'measurement-delete' : 'delete'
+        return editorView('删除记录', '<p class="muted">确定删除这条记录？</p>' + form(module, command, catalogKind ? `<input type="hidden" name="kind" value="${kind}">` : '', '确认删除', id))
+      }
       case 'model-reconnect': return await checkModelConnection()
       case 'new': return await showRecord(module, null, kind, { date, quadrant, category })
       case 'edit': return await showRecord(module, id)
@@ -586,24 +887,19 @@ document.addEventListener('click', async (event) => {
         return
       }
       case 'secretary': {
-        const latest = await api('secretary')
-        syncConfig(latest.config)
-        if (latest.config.enabled) {
-          manual = latest.report
-          showReport(manual, false, commandDraft)
-        }
+        if (workspaceReady && state.config?.enabled && manual && !dialog.open) showReport(reports.at(-1) ?? manual, commandDraft)
         return
       }
       case 'report-tab': {
         if (reports.some((item) => item.kind === value)) {
           const latest = await api('secretary?kind=' + value)
-          if (dialog.open) showReport(latest.report, false, $('#secretary-command')?.value ?? commandDraft)
+          if (dialog.open) showReport(latest.report, $('#secretary-command')?.value ?? commandDraft)
         }
         return
       }
       case 'manual-evening': {
         const result = await api('secretary/command', { text: '晚间简报' })
-        showReport(result.report, false, $('#secretary-command')?.value ?? commandDraft)
+        if (dialog.open) showReport(result.report, $('#secretary-command')?.value ?? commandDraft)
         return
       }
       case 'ack':
@@ -611,7 +907,7 @@ document.addEventListener('click', async (event) => {
         reports = reports.filter((item) => item.kind !== report.kind)
         if (reports.length) {
           const latest = await api('secretary?kind=' + reports[0].kind)
-          if (dialog.open) showReport(latest.report, true, $('#secretary-command')?.value ?? commandDraft)
+          if (dialog.open) showReport(latest.report, $('#secretary-command')?.value ?? commandDraft)
         } else dialog.close()
         toast('已标记为已知')
         return
@@ -622,18 +918,16 @@ document.addEventListener('click', async (event) => {
         control.disabled = true
         try {
           const payload = action === 'quick-complete' ? { module: 'tasks', action: 'complete', args: { id } } : { module: 'sleep', action: 'start', args: {} }
-          const result = await api('secretary/quick', payload)
-          toast(result.message)
-          speak(result.message)
+          await api('secretary/quick', payload)
           await load()
           await refreshReport()
-          if (dialog.open) $('#command-reply').textContent = result.message
+          if (dialog.open) void refreshReminder(++commandSequence).catch(() => {})
         } finally { control.disabled = false }
       }
     }
   } catch (error) {
     if (focusFinish.open && control.closest('#focus-finish')) $('#focus-finish .form-error').textContent = error.message
-    else if (dialog.open && control.closest('#report')) $('#command-reply').textContent = error.message
+    else if (dialog.open && control.closest('#report')) { conversationText = error.message; paintGreeting() }
     else if (editor.open && control.closest('#editor')) {
       let message = editor.querySelector('.form-error')
       if (!message) {
@@ -646,13 +940,25 @@ document.addEventListener('click', async (event) => {
     } else toast(error.message)
   }
 })
+window.rixuDesktop?.onSecretary(() => {
+  if (startupLogin) return
+  $('[data-action="secretary"].top-secretary')?.click()
+})
+setInterval(refreshWorkspace, 8000)
+editor.addEventListener('close', () => {
+  if (!startupLogin) return
+  startupLogin = false
+  void api('workspace').then(enterWorkspace).catch((error) => toast(error.message))
+})
 dialog.addEventListener('close', () => {
   ++commandSequence
-  window.speechSynthesis?.cancel()
+  ++panelVisit
+  stopSpeech()
+  if (!workspaceReady) return
   commandDraft = $('#secretary-command')?.value ?? commandDraft
-  reports = []
+  conversationText = ''
   report = null
-  syncStatus('idle')
+  syncStatus(reports.length ? 'announcing' : 'idle')
 })
 
 function centerDate(animate) {
@@ -794,7 +1100,16 @@ grip.addEventListener('pointermove', (event) => {
 })
 grip.addEventListener('lostpointercapture', () => { floatingGrip = null })
 
-load().then(tick).catch((error) => { page.textContent = error.message })
+async function initialize() {
+  const info = await api('workspace')
+  if (info.configured && !info.email) {
+    startupLogin = true
+    showWorkspace(info)
+    return
+  }
+  await enterWorkspace(info)
+}
+initialize().catch((error) => { page.textContent = error.message })
 void syncFocus()
 setInterval(updateTimer, 250)
 setInterval(syncFocus, 900)

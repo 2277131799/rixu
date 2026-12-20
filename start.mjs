@@ -3,23 +3,32 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { loadEnvFile } from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { clock, day, fail, openStore, secretaryPreferences } from './lib/core.mjs'
+import { clock, day, fail, secretaryPreferences } from './lib/core.mjs'
 import { createBusiness } from './lib/business.mjs'
 import { createSecretary } from './lib/secretary.mjs'
+import { createWorkspaceSync } from './lib/workspace-sync.mjs'
+import { previewStatement } from './lib/statement.mjs'
+import { createSecretarySpeech } from './lib/secretary-speech.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
-const port = Number(process.env.ASSISTANT_PORT || 43771)
-const address = 'http://127.0.0.1:' + port
+const envFile = join(root, '.env.local')
+if (existsSync(envFile)) loadEnvFile(envFile)
+let port = Number(process.env.ASSISTANT_PORT || 43771)
+let address = 'http://127.0.0.1:' + port
 const noWindow = process.argv.includes('--no-window')
 const noBrowser = noWindow || process.argv.includes('--no-browser')
 const widgetKey = randomUUID()
 let widget = null
 let nativeSeen = -Infinity
-const store = openStore(process.env.ASSISTANT_DATA || join(root, '.data', 'workspace.json'))
+const workspaceFile = process.env.ASSISTANT_DATA || join(root, '.data', 'workspace.json')
+const sync = createWorkspaceSync(workspaceFile, fetch, process.env.RIXU_SYNC_PROJECT ?? join(root, 'supabase', 'project.json'), process.env)
+const store = sync.store
 const business = createBusiness(store)
 const secretary = createSecretary(secretaryPreferences(store), business)
+const speech = createSecretarySpeech([process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs'), join(dirname(workspaceFile), 'voice-packs')].filter(Boolean))
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
@@ -27,19 +36,25 @@ const files = {
   '/views.js': ['views.js', 'text/javascript; charset=utf-8'],
   '/planner.js': ['planner.js', 'text/javascript; charset=utf-8'],
   '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
+  '/journal.js': ['journal.js', 'text/javascript; charset=utf-8'],
+  '/journal.css': ['journal.css', 'text/css; charset=utf-8'],
+  '/secretary-portrait.png': ['secretary-portrait.png', 'image/png'],
+  '/pet.js': ['pet.js', 'text/javascript; charset=utf-8'],
+  '/pet.html': ['pet.html', 'text/html; charset=utf-8'],
+  '/food-atlas.png': ['food-atlas.png', 'image/png'],
   '/mark.svg': ['mark.svg', 'image/svg+xml'],
 }
 const json = (response, result, status = 200) => {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   response.end(JSON.stringify(result))
 }
-async function body(request) {
+async function body(request, limit = 600000) {
   if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) fail('请求须使用 JSON。')
   const chunks = []
   let size = 0
   for await (const chunk of request) {
     size += chunk.length
-    if (size > 600000) throw Object.assign(new Error('请求内容过大。'), { status: 413 })
+    if (size > limit) throw Object.assign(new Error('请求内容过大。'), { status: 413 })
     chunks.push(chunk)
   }
   try {
@@ -52,7 +67,7 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff')
   response.setHeader('Referrer-Policy', 'no-referrer')
   response.setHeader('X-Frame-Options', 'DENY')
-  response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   try {
     if (request.headers.host !== '127.0.0.1:' + port || (request.headers.origin && request.headers.origin !== address)) return json(response, { error: '仅接受本机应用请求。' }, 403)
     const url = new URL(request.url, address)
@@ -65,6 +80,7 @@ const server = createServer(async (request, response) => {
       return response.end(content)
     }
     if (method === 'GET' && path === '/api/ready') return json(response, { app: 'desk-companion', today: day(), clock: clock() })
+    if (method === 'GET' && path === '/api/workspace') return json(response, sync.state())
     if (method === 'GET' && path === '/api/focus/desktop') {
       const now = Date.now()
       if (request.headers['x-desk-widget'] === widgetKey) nativeSeen = now
@@ -73,7 +89,7 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/secretary') {
       const kind = url.searchParams.get('kind') ?? 'manual'
       if (!['manual', 'morning', 'evening'].includes(kind)) fail('无效简报类型。')
-      return json(response, { config: secretary.config(), report: secretary.panel(Date.now(), kind) })
+      return json(response, { config: { ...secretary.config(), voiceAvailable: speech.available }, report: secretary.panel(Date.now(), kind) })
     }
     if (method === 'GET' && path.startsWith('/api/business/')) {
       const period = url.searchParams.get('period') ?? undefined
@@ -81,7 +97,26 @@ const server = createServer(async (request, response) => {
       return json(response, business.query(path.split('/')[3], { period, date }))
     }
     if (method === 'POST' && path.startsWith('/api/')) {
-      const data = await body(request)
+      const data = await body(request, path === '/api/ledger/statement' ? 5700000 : 600000)
+      if (path === '/api/workspace') return json(response, await sync.action(data))
+      if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, secretary.config().model))
+      if (path === '/api/secretary/greeting' || path === '/api/secretary/speech') {
+        const cancellation = new AbortController()
+        response.once('close', () => { if (!response.writableFinished) cancellation.abort() })
+        try {
+          if (!secretary.config().enabled) fail('请先开启秘书模式。')
+          if (path === '/api/secretary/greeting') {
+            const result = await sync.withWorkspace(() => secretary.greeting(Date.now(), cancellation.signal))
+            if (!cancellation.signal.aborted) return json(response, result)
+            return
+          }
+          if (!secretary.config().voice) fail('秘书语音已关闭。')
+          const wav = await speech.speak(data.text, cancellation.signal)
+          if (cancellation.signal.aborted) return
+          response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' })
+          return response.end(wav)
+        } catch (error) { if (!cancellation.signal.aborted) throw error; return }
+      }
       if (path === '/api/focus/desktop') {
         if (request.headers['x-desk-widget'] !== widgetKey) return json(response, { error: '桌面小窗尚未连接。' }, 403)
         if (!['rest', 'next', 'end'].includes(data.action) || typeof data.args?.session !== 'string') fail('无效的轮次操作。')
@@ -93,7 +128,7 @@ const server = createServer(async (request, response) => {
       if (path === '/api/secretary/model-connect') return json(response, await secretary.connectModel())
       if (path === '/api/secretary/model-list') return json(response, await secretary.listModels(data))
       if (path === '/api/secretary/model-test') return json(response, await secretary.testModel(data))
-      if (path === '/api/secretary/command') return json(response, await secretary.command(data.text))
+      if (path === '/api/secretary/command') return json(response, await sync.withWorkspace(() => secretary.command(data.text)))
       if (path === '/api/secretary/quick') return json(response, secretary.quick(data.module, data.action, data.args))
       if (path === '/api/secretary/known') return json(response, secretary.acknowledge(data.date, data.kind))
     }
@@ -141,6 +176,8 @@ server.on('error', async (error) => {
   process.exitCode = 1
 })
 server.listen(port, '127.0.0.1', () => {
+  port = server.address().port
+  address = 'http://127.0.0.1:' + port
   console.log('Desk Companion: ' + address)
   launchWidget()
   launchWindow()

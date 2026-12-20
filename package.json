@@ -3,9 +3,22 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "main": "desktop/main.cjs",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node start.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "desktop": "electron .",
+    "build:windows": "node desktop/package-windows.mjs"
+  },
+  "dependencies": {
+    "read-excel-file": "^9.3.29"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2",
+    "supabase": "^3.7.0"
   }
 }
