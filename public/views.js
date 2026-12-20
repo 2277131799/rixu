@@ -161,6 +161,7 @@ function settings({ config }) {
   const model = config.model
   return heading('秘书设置', '晨间简报在当天首次打开时触发，晚间简报在设定时间展示。各业务提醒可随时主动查询。') +
     panel('呈报偏好', `<form class="form" data-form="settings"><div class="fields">
+      ${field('persona', '问候风格', config.persona, { options: [['professional', '专业'], ['enthusiastic', '热情'], ['practical', '务实']] })}
       ${field('enabled', '开启秘书模式', config.enabled, { type: 'checkbox' })}${field('voice', '语音播报', config.voice, { type: 'checkbox' })}
       ${field('evening', '晚间简报时间', config.evening, { type: 'time' })}${field('template', '秘书文案模板', config.template, { options: [['concise', '干练'], ['formal', '正式'], ['custom', '自定义']] })}
       <div id="custom-templates" class="template-fields" ${config.template === 'custom' ? '' : 'hidden'}>${[['morning', '晨间开头'], ['evening', '晚间开头'], ['query', '查询回复开头'], ['success', '操作成功回复']].map(([key, label]) => field('copy-' + key, label, custom[key], { optional: true, attrs: 'maxlength="200"' })).join('')}</div></div>

@@ -47,7 +47,7 @@ svg { width: 20px; height: 20px; flex: none; display: inline-block; vertical-ali
 .workspace { min-width: 0; }
 .topbar {
   height: 62px; background: var(--paper); border-bottom: 1px solid var(--line); padding: 0 clamp(20px, 4vw, 58px);
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; 
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px;
 }
 .topbar > div { display: flex; align-items: center; gap: 13px; }
 #breadcrumb span { padding: 0 6px; }
