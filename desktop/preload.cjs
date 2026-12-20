@@ -5,4 +5,5 @@ contextBridge.exposeInMainWorld('rixuDesktop', {
   setVisible: (enabled) => ipcRenderer.send('rixu:pet-visible', enabled),
   pet: (action) => ipcRenderer.send('rixu:pet', action),
   onMode: (callback) => ipcRenderer.on('rixu:pet-mode', (_event, mode) => callback(mode)),
+  dictate: () => ipcRenderer.invoke('rixu:dictate'),
 })

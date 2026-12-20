@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#eef6fd">
   <title>日序 · 个人生产力助手</title>
-  <link rel="icon" href="/mark.svg">
-  <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/journal.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="journal.css">
+  <script type="module" src="app.js"></script>
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
-      <button class="brand" type="button" data-view="home"><img src="/mark.svg" alt=""><span><strong>日序</strong><small>个人生产力助手</small></span></button>
+      <button class="brand" type="button" data-view="home"><img src="mark.svg" alt=""><span><strong>日序</strong><small>个人生产力助手</small></span></button>
       <nav id="navigation" aria-label="业务模块"></nav>
       <div class="sidebar-foot">
         <button type="button" class="nav-item" data-view="settings" id="settings-nav">秘书设置</button>
@@ -22,15 +22,15 @@
       </div>
     </aside>
     <main class="workspace">
-      <header class="topbar"><span id="breadcrumb">工作台 <span> / </span> 今日总览</span><div><time id="top-date"></time><button type="button" class="top-secretary" data-action="secretary" aria-label="打开秘书">秘书</button></div></header>
+      <header class="topbar"><button type="button" id="mobile-nav-toggle" aria-label="打开业务菜单" aria-haspopup="dialog" hidden>菜单</button><span id="breadcrumb">工作台 <span> / </span> 今日总览</span><div><time id="top-date"></time><button type="button" class="top-secretary" data-action="secretary" aria-label="打开秘书">秘书</button></div></header>
       <div id="content" class="page" aria-live="polite"><p class="muted">正在连接本地工作台…</p></div>
     </main>
   </div>
-  <button type="button" class="floating avatar-float" data-action="secretary" aria-label="打开秘书面板" title="打开秘书面板"><img src="/secretary-portrait.png" alt="" draggable="false"><span>秘书</span><i id="secretary-state"></i></button>
+  <button type="button" class="floating avatar-float" data-action="secretary" aria-label="打开秘书面板" title="打开秘书面板"><img src="secretary-portrait.png" alt="" draggable="false"><span>秘书</span><i id="secretary-state"></i></button>
   <dialog id="editor" class="dialog" aria-labelledby="editor-title"></dialog>
   <dialog id="report" class="dialog report-dialog" aria-labelledby="report-title"></dialog>
   <aside id="focus-float" class="focus-float" aria-label="番茄钟小窗" hidden>
-    <div id="focus-grip" class="focus-grip"><img src="/mark.svg" alt=""><span>番茄钟</span></div>
+    <div id="focus-grip" class="focus-grip"><img src="mark.svg" alt=""><span>番茄钟</span></div>
     <button type="button" data-action="focus-open" aria-label="打开番茄钟"><strong id="float-clock"></strong><small id="float-task"></small></button>
   </aside>
   <dialog id="focus-finish" class="dialog" aria-labelledby="focus-finish-title"></dialog>

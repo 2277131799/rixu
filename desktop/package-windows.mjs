@@ -6,11 +6,13 @@ import { packager } from '@electron/packager'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const electron = JSON.parse(await readFile(new URL('../node_modules/electron/package.json', import.meta.url), 'utf8'))
+const electronZipDir = process.env.RIXU_ELECTRON_ZIP_DIR
 
 const paths = await packager({
   dir: root, out: fileURLToPath(new URL('../dist/windows', import.meta.url)),
   name: 'Rixu', executableName: 'Rixu', platform: 'win32', arch: 'x64', electronVersion: electron.version,
   asar: false, overwrite: true,
+  ...(electronZipDir && { electronZipDir }),
   ignore: (path) => {
     const name = path.replaceAll('\\', '/').replace(/^\//, '')
     if (!name) return false

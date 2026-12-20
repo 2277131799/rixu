@@ -60,7 +60,7 @@ export function ledgerPage(data, finance, state, legacy) {
   return base + summary + panel('账本流水', data.entries.map((item) => row(esc(item.note || labels.get(item.category) || types.find(([key]) => key === item.type)[1]), `${item.date} · ${esc(labels.get(item.category) ?? (item.type === 'transfer' ? '转账' : '未分类'))}${item.account ? ' · ' + esc(accounts.get(item.account)) : ''}${item.to ? ' → ' + esc(accounts.get(item.to)) : ''}`, `<strong class="money-${item.type}">${item.type === 'income' ? '+' : item.type === 'expense' ? '−' : ''}${money(item.amount)}</strong>` + edit('ledger', 'entry', item) + del('ledger', 'entry', item))).join('') || empty('本周期暂无账单'), launch('分类管理', 'categories'))
 }
 
-export function ledgerEditor(data, kind, id) {
+export function ledgerEditor(data, kind, id, android = false) {
   const account = data.accounts.find((item) => item.id === id)
   const entry = data.entries.find((item) => item.id === id)
   const category = data.categories.find((item) => item.id === id)
@@ -71,7 +71,7 @@ export function ledgerEditor(data, kind, id) {
   if (kind === 'category') return ['编辑分类', form('ledger', kind, select('type', '收支类型', category?.type ?? 'expense', types.slice(0, 2)) + field('name', '分类名称', category?.name), '保存', id)]
   if (kind === 'categories') return ['分类管理', `<div class="journal-scroll">${data.categories.map((item) => row(esc(item.name), item.type === 'income' ? '收入' : '支出', edit('ledger', 'category', item) + del('ledger', 'category', item))).join('')}</div>` + control('新增分类', 'journal-editor', operate('ledger', 'category'))]
   if (kind === 'budget') return ['设置月预算', form('ledger', kind, field('month', '月份', budget?.month ?? data.anchor.slice(0, 7), { type: 'month' }) + select('category', '范围', budget?.category, opt(data.categories.filter((item) => item.type === 'expense'), '总预算')) + numeric('amount', '预算（元，填 0 删除）', (budget?.amount ?? 0) / 100, 0, 1000000000, .01), '保存', id)]
-  return ['导入 Excel 账单', `<form class="form" id="statement-file"><div class="fields">${field('file', '账单（.xlsx，最多 4 MB）', '', { type: 'file', attrs: 'accept=".xlsx"' })}${field('useModel', '用本地模型补充分类', false, { type: 'checkbox' })}</div><p class="muted">表头包含日期和金额。可选列为收支、分类、说明。无收支列时，负数为支出、正数为收入。</p><p class="form-error" role="status"></p><button class="button primary" type="submit">解析并预览</button></form>`]
+  return ['导入 Excel 账单', `<form class="form" id="statement-file"><div class="fields">${field('file', '账单（.xlsx，最多 4 MB）', '', { type: 'file', attrs: 'accept=".xlsx"' })}${field('useModel', android ? '向外部模型发送必要的说明以辅助分类' : '用本地模型补充分类', false, { type: 'checkbox' })}</div><p class="muted">表头包含日期和金额。可选列为收支、分类、说明。无收支列时，负数为支出、正数为收入。</p><p class="form-error" role="status"></p><button class="button primary" type="submit">解析并预览</button></form>`]
 }
 
 export function statementPreview(result, data) {

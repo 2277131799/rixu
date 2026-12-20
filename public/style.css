@@ -230,6 +230,11 @@ textarea { resize: vertical; }
 .command-form { padding-top: 10px; margin-top: 9px; border-top: 1px solid var(--line); display: grid; gap: 6px; }
 .command-form > div:first-of-type { display: flex; gap: 5px; }
 .command-form input { flex: 1; }
+.dictation-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; color: var(--muted); font-size: .85rem; }
+.dictate { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
+.dictate svg { width: 16px; height: 16px; }
+.dictate[aria-pressed="true"] { color: #9d2929; border-color: #deb7b7; background: #fff1f1; }
+#greeting-audio-status { color: #85501b; overflow-wrap: anywhere; }
 .command-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 4px; }
 .model-connection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 9px; font-size: 13px; }
 .model-connection p { overflow-wrap: anywhere; }
@@ -259,6 +264,17 @@ textarea { resize: vertical; }
   .hero-art { right: -12%; width: 65%; opacity: .65; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+
+html[data-platform="android"] .shell { display: block; min-height: 100dvh; }
+html[data-platform="android"] #mobile-nav-toggle { flex: none; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; }
+html[data-platform="android"] .topbar { gap: 8px; }
+html[data-platform="android"] #top-date, html[data-platform="android"] .avatar-float { display: none; }
+html[data-platform="android"] #breadcrumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mobile-navigation { width: min(330px, calc(100vw - 32px)); max-height: 85dvh; padding: 10px; }
+.mobile-navigation .sidebar { display: block; position: static; height: auto; border: none; padding: 8px; }
+.mobile-navigation .brand span, .mobile-navigation .nav-item span, .mobile-navigation .nav-label, .mobile-navigation .local { display: inline; }
+.mobile-navigation .nav-item { justify-content: flex-start; gap: 9px; width: 100%; padding: 0 10px; }
+.mobile-close-nav { margin: 0 8px 8px; }
 
 .hero-art img { position: absolute; inset: 34%; width: 32%; height: 32%; border-radius: 21%; box-shadow: 0 10px 26px #1e5f9345; }
 .toolbar .segments button[aria-pressed=true] { background: var(--action); box-shadow: none; }

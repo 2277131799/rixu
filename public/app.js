@@ -1,5 +1,6 @@
 import { badge, button, esc, field, form, go, ico, names, numeric, quadrants, shift } from './ui.js'
 import { focusChoices, views } from './views.js'
+import { createDictation, nativePlayback } from './dictation.js'
 import { catalogEditor, catalogItemEditor, catalogList, healthEditor, healthPage, ledgerEditor, ledgerPage, quantityEditor, statementPreview, updateEnergy } from './journal.js'
 
 const $ = (selector) => document.querySelector(selector)
@@ -8,6 +9,7 @@ const editor = $('#editor')
 const dialog = $('#report')
 const focusFinish = $('#focus-finish')
 const focusFloat = $('#focus-float')
+const isAndroid = document.documentElement.dataset.platform === 'android'
 const state = {
   view: 'home', today: '', data: null, config: null, focusPeriod: 'day', sleepPeriod: 'week', offset: 0,
   plannerPeriod: 'week', plannerDate: '',
@@ -40,6 +42,27 @@ let workspaceVersion = 0
 let startupLogin = false
 let currentAccount = ''
 let lastCloudUpdate = null
+let dictationStatus = { mode: 'idle', message: '' }
+const dictation = createDictation({
+  state(mode, message) { dictationStatus = { mode, message }; paintDictation() },
+  result(text) {
+    const input = $('#secretary-command')
+    if (!dialog.open || !input) return
+    const earlier = input.value.trimEnd()
+    input.value = (earlier ? earlier + '，' + text : text).slice(0, input.maxLength)
+    if (!isAndroid) input.focus()
+  },
+})
+
+function paintDictation() {
+  const button = dialog.querySelector('[data-action="dictate"]')
+  if (!button) return
+  const { mode, message } = dictationStatus
+  button.querySelector('span').textContent = mode === 'listening' ? '结束录音' : '语音识别'
+  button.disabled = mode === 'starting' || mode === 'processing'
+  button.setAttribute('aria-pressed', String(mode === 'listening'))
+  $('#dictation-status').textContent = message
+}
 
 function paintJournal() {
   page.innerHTML = state.view === 'finance' ? ledgerPage(state.data.ledger, state.data, state, views.finance) : healthPage(state.data)
@@ -63,14 +86,14 @@ function showWorkspace(info) {
   const messages = `<p class="muted" role="status">${esc(status)}</p>`
   const config = `<details ${info.configured ? '' : 'open'}><summary>连接同步项目</summary><form class="form" data-form="workspace" data-command="configure"><div class="fields">${field('url', 'Supabase 项目地址', info.url, { type: 'url' })}${field('key', '项目可发布密钥', '', { attrs: 'autocomplete="off" placeholder="sb_publishable_…"' })}</div><p class="form-error" role="status"></p><button class="button primary" type="submit">保存项目</button></form></details>`
   const auth = `<form class="form" data-form="workspace" data-command="login"><div class="fields">${field('email', '邮箱', '', { type: 'email', attrs: 'autocomplete="username"' })}${field('password', '密码', '', { type: 'password', attrs: 'autocomplete="current-password" minlength="8" maxlength="128"' })}</div><p class="form-error" role="status"></p><div class="sync-controls"><button class="button primary" type="submit" value="login">登录</button><button class="button" type="submit" value="register">创建账号</button></div></form>`
-  const signedIn = `<p>${esc(info.email)}</p>${messages}<div class="sync-controls">${controls('立即同步', 'sync')}${controls('导入本机旧工作区', 'migrate')}${controls('退出账号', 'logout')}${info.conflict ? controls('保留本机版本', 'local') + controls('使用云端版本', 'cloud') : ''}</div>`
+  const signedIn = `<p>${esc(info.email)}</p><p class="muted">${info.sessionSaved ? '本设备的登录状态保留 30 天。' : '当前设备无法保存登录，下次打开需重新登录。'}</p>${messages}<div class="sync-controls">${controls('立即同步', 'sync')}${controls('导入本机旧工作区', 'migrate')}${controls('退出账号', 'logout')}${info.conflict ? controls('保留本机版本', 'local') + controls('使用云端版本', 'cloud') : ''}</div>`
   editorView(info.email ? '账号与同步' : '邮箱登录', `<div id="workspace-panel">${info.email ? signedIn : messages + (info.configured ? auth : '<p>连接同一个同步项目后，即可在不同设备用邮箱登录。</p>') + config + button('继续本地使用', 'close-editor', '', 'subtle')}</div>`)
 }
 
 async function enterWorkspace(info) {
   workspaceVersion++
   workspaceReady = false
-  if (dialog.open) dialog.close()
+  if (dialog.open) closeReport()
   dialog.replaceChildren()
   opening = true
   reports = []
@@ -90,7 +113,12 @@ async function refreshWorkspace() {
     if (!workspaceReady) return
     const info = await api('workspace')
     if (info.busy) return
-    if (info.email !== currentAccount) return await enterWorkspace(info)
+    if (info.email !== currentAccount) {
+      const signedOut = !info.email
+      await enterWorkspace(info)
+      if (signedOut) showWorkspace(info)
+      return
+    }
     const changed = Boolean(info.email && info.updates !== lastCloudUpdate)
     if (!changed || (!editor.open && !dialog.open && !page.contains(document.activeElement))) {
       displayWorkspace(info)
@@ -100,7 +128,7 @@ async function refreshWorkspace() {
 }
 
 async function api(path, data, signal) {
-  const response = await fetch('/api/' + path, data === undefined ? { signal } : {
+  const response = await fetch('api/' + path, data === undefined ? { signal } : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal,
   })
   const result = await response.json()
@@ -117,6 +145,25 @@ const apply = (module, action, args = {}) => api('business/' + module, { action,
 const nav = (view) => `<button type="button" class="nav-item" data-view="${view}" aria-label="${names[view]}">${ico(view)}<span>${names[view]}</span></button>`
 $('#navigation').innerHTML = nav('home') + '<div class="nav-label">业务模块</div>' + Object.keys(names).slice(1, -1).map(nav).join('')
 $('#settings-nav').innerHTML = ico('settings') + '<span>秘书设置</span>'
+if (isAndroid) {
+  const menu = document.createElement('dialog')
+  menu.className = 'dialog mobile-navigation'
+  menu.setAttribute('aria-label', '业务菜单')
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.textContent = '关闭菜单'
+  close.className = 'button mobile-close-nav'
+  close.addEventListener('click', () => menu.close())
+  const sidebar = $('.sidebar')
+  menu.append(close, sidebar)
+  menu.addEventListener('click', (event) => {
+    if (event.target === menu || event.target.closest('[data-view],[data-action]')) menu.close()
+  })
+  document.body.append(menu)
+  const toggle = $('#mobile-nav-toggle')
+  toggle.hidden = false
+  toggle.addEventListener('click', () => menu.showModal())
+}
 
 function toast(message) {
   const target = $('#toast')
@@ -301,8 +348,15 @@ function stopSpeech() {
   speechPlayback = null
 }
 
+function closeReport() {
+  stopSpeech()
+  dictation.cancel()
+  dictationStatus = { mode: 'idle', message: '' }
+  dialog.close()
+}
+
 async function prepareSpeech(text, signal) {
-  const response = await fetch('/api/secretary/speech', {
+  const response = await fetch('api/secretary/speech', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }), signal,
   })
   if (!response.ok) throw new Error((await response.json()).error ?? '语音合成失败。')
@@ -313,6 +367,11 @@ async function playSpeech(blob, started) {
   stopSpeech()
   const playback = new AbortController()
   speechPlayback = playback
+  if (nativePlayback) {
+    try { await nativePlayback(blob, playback.signal, started) }
+    finally { if (speechPlayback === playback) speechPlayback = null }
+    return
+  }
   const url = URL.createObjectURL(blob)
   const audio = new Audio(url)
   try {
@@ -323,7 +382,7 @@ async function playSpeech(blob, started) {
       audio.play().then(() => { if (!playback.signal.aborted) started() }, reject)
     })
   } catch (error) {
-    if (!playback.signal.aborted) toast(error.name === 'NotAllowedError' ? '浏览器阻止了语音播放，请允许此站点播放声音。' : error.message)
+    if (!playback.signal.aborted) throw error
   } finally {
     audio.pause()
     URL.revokeObjectURL(url)
@@ -334,6 +393,11 @@ async function playSpeech(blob, started) {
 function paintGreeting() {
   const bubble = $('#greeting-text')
   if (bubble) bubble.textContent = conversationText || greeting?.text || '正在整理提醒…'
+  const output = $('#greeting-audio-status')
+  if (output) {
+    output.textContent = state.config?.voice ? greeting?.error || (!state.config.voiceAvailable && isAndroid ? '请在秘书设置中连接百炼语音。' : '') : ''
+    output.hidden = !output.textContent
+  }
 }
 
 function resetGreeting() {
@@ -358,7 +422,7 @@ function warmGreeting() {
     } catch (error) {
       if (!signal.aborted) {
         if (!draft.text) { draft.text = '老板，暂时无法整理提醒。'; paintGreeting() }
-        else draft.error = error.message
+        else { draft.error = error.message; draft.errorVisit = Math.max(1, panelVisit); paintGreeting() }
       }
     }
   })()
@@ -369,9 +433,22 @@ async function presentGreeting(visit) {
   const draft = warmGreeting()
   if (!draft || draft.played) return
   await draft.ready
-  if (visit !== panelVisit || !dialog.open || greeting !== draft || conversationText || !state.config?.voice) return
-  if (draft.error) toast(draft.error)
-  if (draft.blob) await playSpeech(draft.blob, () => { draft.played = true; draft.blob = null })
+  if (visit !== panelVisit || !dialog.open || greeting !== draft || conversationText || dictationStatus.mode !== 'idle' || !state.config?.voice) return
+  if (draft.error && !draft.blob && state.config.voiceAvailable && visit > draft.errorVisit) {
+    draft.errorVisit = visit
+    draft.error = ''
+    paintGreeting()
+    try { draft.blob = await prepareSpeech(draft.text, draft.controller.signal) }
+    catch (error) { if (!draft.controller.signal.aborted) { draft.error = error.message; paintGreeting() } }
+  }
+  if (visit !== panelVisit || !dialog.open || greeting !== draft || conversationText || dictationStatus.mode !== 'idle' || !draft.blob) return
+  draft.error = ''
+  paintGreeting()
+  try { await playSpeech(draft.blob, () => { draft.played = true; draft.blob = null }) }
+  catch (error) {
+    draft.error = error.name === 'NotAllowedError' ? '浏览器阻止了播报，请允许此站点播放声音。' : error.message
+    paintGreeting()
+  }
 }
 
 async function refreshReminder(sequence) {
@@ -399,16 +476,17 @@ function paintModelConnection() {
 async function checkModelConnection() {
   const key = modelKey()
   if (!key) return
-  const check = { key, status: 'checking', message: '正在连接本地 AI…首次启动需要加载模型。' }
+  const label = isAndroid ? '外部 AI' : '本地 AI'
+  const check = { key, status: 'checking', message: `正在连接${label}…` }
   modelConnection = check
   paintModelConnection()
   try {
     const result = await api('secretary/model-connect', {})
     check.status = result.state
-    check.message = result.state === 'online' ? '本地 AI 在线 · ' + result.name : '本地 AI 未启用'
+    check.message = result.state === 'online' ? `${label}在线 · ` + result.name : `${label}未启用`
   } catch (error) {
     check.status = 'offline'
-    check.message = '本地 AI 未就绪。' + error.message
+    check.message = `${label}未就绪。` + error.message
   } finally {
     if (modelConnection === check && key === modelKey()) paintModelConnection()
   }
@@ -434,9 +512,11 @@ function showReport(result, keepCommand = '') {
       <div class="brief-block"><h3>最近开始</h3>${reportRows(snapshot.upcoming, false)}</div>`}
     <div class="actions">${go(evening ? '打开清单' : '打开日程', evening ? 'tasks' : 'schedule')}${evening ? go('打开健康', 'health') : ''}${isManual ? button('查看今日收尾', 'manual-evening', '', 'compact subtle') : button('标记已知', 'ack', '', 'compact subtle')}</div></details>
     ${modelKey() ? `<div class="model-connection"><p id="model-connection" role="status"></p>${button('重新连接', 'model-reconnect', 'hidden', 'compact')}</div>` : ''}
-    <form class="command-form" data-form="command"><div><input name="text" id="secretary-command" aria-label="给秘书发指令" maxlength="300" value="${esc(keepCommand)}" placeholder="例如：本周番茄统计、下次还款" required><button type="submit" class="button primary">发送</button></div></form>
-    <div class="pet-greeting"><img src="/secretary-portrait.png" alt="" draggable="false"><div class="pet-bubble"><p id="greeting-text" aria-live="polite"></p></div></div></div>`
+    <form class="command-form" data-form="command"><div><input name="text" id="secretary-command" aria-label="给秘书发指令" maxlength="300" value="${esc(keepCommand)}" placeholder="例如：本周番茄统计、下次还款" required><button type="submit" class="button primary">发送</button></div>
+    <div class="dictation-controls"><button type="button" class="button compact dictate" data-action="dictate" aria-pressed="false">${ico('mic')}<span>语音识别</span></button><span id="dictation-status" role="status"></span></div></form>
+    <div class="pet-greeting"><img src="secretary-portrait.png" alt="" draggable="false"><div class="pet-bubble"><p id="greeting-text" aria-live="polite"></p><small id="greeting-audio-status" role="status" hidden></small></div></div></div>`
   paintGreeting()
+  paintDictation()
   const opened = !dialog.open
   if (opened) {
     dialog.showModal()
@@ -619,9 +699,22 @@ document.addEventListener('submit', async (event) => {
   try {
     const args = await formValues(node)
     const { module, command } = node.dataset
-    if (node.dataset.form === 'settings') {
+    if (node.dataset.form === 'cloud-model') {
+      node.elements.apiKey.value = ''
+      if (errorOutput) errorOutput.textContent = '正在连接模型服务…'
+      await api('secretary/cloud-model', { ...args, clear: event.submitter?.value === 'clear' })
+      await load('settings')
+      toast(event.submitter?.value === 'clear' ? '已清除 API 密钥' : '外部大模型已连接')
+    } else if (node.dataset.form === 'voice-service') {
+      node.elements.apiKey.value = ''
+      if (errorOutput) errorOutput.textContent = '正在验证百炼语音…'
+      await api('secretary/voice-service', { ...args, clear: event.submitter?.value === 'clear' })
+      resetGreeting()
+      await load('settings')
+      toast(event.submitter?.value === 'clear' ? '已清除独立语音密钥' : '百炼语音已连接')
+    } else if (node.dataset.form === 'settings') {
       args.custom = Object.fromEntries(['morning', 'evening', 'query', 'success'].map((key) => [key, args['copy-' + key]]))
-      args.model = modelValues(args)
+      if (!isAndroid) args.model = modelValues(args)
       await api('secretary/config', args)
       if (!args.enabled) {
         reports = []
@@ -631,6 +724,7 @@ document.addEventListener('submit', async (event) => {
       toast('秘书设置已保存')
       await tick()
     } else if (node.dataset.form === 'command') {
+      dictation.cancel()
       const seq = ++commandSequence
       syncStatus('busy')
       node.setAttribute('aria-busy', 'true')
@@ -747,7 +841,7 @@ document.addEventListener('click', async (event) => {
   const { view, action, module, id, kind, value, command, date, quadrant, via, category, session, round, phase } = control.dataset
   try {
     if (view) {
-      if (dialog.open) dialog.close()
+      if (dialog.open) closeReport()
       await load(view)
       window.scrollTo(0, 0)
       return
@@ -770,7 +864,7 @@ document.addEventListener('click', async (event) => {
       case 'journal-period': state.ledgerPeriod = value; return await load()
       case 'journal-editor': {
         if (module === 'health') catalog = null
-        return editorView(...(module === 'ledger' ? ledgerEditor(state.data.ledger, kind, id) : healthEditor(state.data, kind, id)))
+        return editorView(...(module === 'ledger' ? ledgerEditor(state.data.ledger, kind, id, isAndroid) : healthEditor(state.data, kind, id)))
       }
       case 'journal-catalog':
         catalog = { kind, meal: control.dataset.meal, tab: 'all', search: '' }
@@ -800,7 +894,13 @@ document.addEventListener('click', async (event) => {
       case 'delay': return await delayForm(id, via)
       case 'move-menu': return editorView('调整象限', form('tasks', 'move', field('quadrant', '目标象限', value, { options: quadrants.map((name, i) => [i, name]) }), '保存', id))
       case 'close-editor': return editor.close()
-      case 'close-report': return dialog.close()
+      case 'close-report': return closeReport()
+      case 'dictate': {
+        if (control.closest('form')?.getAttribute('aria-busy') === 'true') return
+        stopSpeech()
+        if (!isAndroid && !state.config?.voiceService?.available) $('#secretary-command')?.focus()
+        return await dictation.toggle(state.config?.voiceService?.available)
+      }
       case 'delete': return editorView('删除记录', '<p class="muted">删除后将无法在应用中恢复。</p>' + form(module, 'delete', '', '确认删除', id))
       case 'direct':
         control.disabled = true
@@ -908,7 +1008,7 @@ document.addEventListener('click', async (event) => {
         if (reports.length) {
           const latest = await api('secretary?kind=' + reports[0].kind)
           if (dialog.open) showReport(latest.report, $('#secretary-command')?.value ?? commandDraft)
-        } else dialog.close()
+        } else closeReport()
         toast('已标记为已知')
         return
       case 'tomorrow': return await showRecord('tasks', null, null, { date: report.snapshot.tomorrow })
@@ -951,14 +1051,20 @@ editor.addEventListener('close', () => {
   void api('workspace').then(enterWorkspace).catch((error) => toast(error.message))
 })
 dialog.addEventListener('close', () => {
+  if (dialog.open) return
   ++commandSequence
   ++panelVisit
   stopSpeech()
+  dictation.cancel()
+  dictationStatus = { mode: 'idle', message: '' }
   if (!workspaceReady) return
   commandDraft = $('#secretary-command')?.value ?? commandDraft
   conversationText = ''
   report = null
   syncStatus(reports.length ? 'announcing' : 'idle')
+})
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { dictation.cancel(); stopSpeech() }
 })
 
 function centerDate(animate) {

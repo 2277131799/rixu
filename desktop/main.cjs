@@ -1,5 +1,5 @@
 const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron')
-const { spawn } = require('node:child_process')
+const { execFile, spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
 const { dirname, join } = require('node:path')
 const { existsSync } = require('node:fs')
@@ -43,7 +43,6 @@ function createWindow(options, pathname) {
   const restrict = (event, url) => { if (url !== allowed) event.preventDefault() }
   window.webContents.on('will-navigate', restrict)
   window.webContents.on('will-redirect', restrict)
-  window.webContents.session.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
   window.once('ready-to-show', () => {
     if (pathname === '/') window.show()
     else if (petEnabled) window.showInactive()
@@ -106,6 +105,15 @@ ipcMain.on('rixu:pet-visible', (event, enabled) => {
   if (!enabled) pet.hide()
 })
 
+ipcMain.handle('rixu:dictate', async (event) => {
+  if (!from(event, main, '/') || !main.isFocused() || process.platform !== 'win32') return false
+  const shell = join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  return new Promise((resolve) => {
+    execFile(shell, ['-NoProfile', '-NonInteractive', '-File', join(__dirname, 'voice-typing.ps1'), String(process.pid)],
+      { windowsHide: true, timeout: 10000 }, (error) => resolve(!error))
+  })
+})
+
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => showMain())
@@ -113,6 +121,12 @@ else {
     origin = await startService()
     const display = screen.getPrimaryDisplay().workArea
     main = createWindow({ width: 1260, height: 850, minWidth: 750, minHeight: 550, show: false, autoHideMenuBar: true, backgroundColor: '#eef6fd' }, '/')
+    const session = main.webContents.session
+    session.setPermissionCheckHandler((contents, permission, requestingOrigin, details) =>
+      contents === main.webContents && requestingOrigin === origin && permission === 'media' && details.mediaType === 'audio')
+    session.setPermissionRequestHandler((contents, permission, callback, details) => callback(
+      contents === main.webContents && details.requestingUrl === origin + '/' && details.isMainFrame && permission === 'media' &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === 'audio'))
     const petBounds = fitPet({ ...petSize, x: display.x + display.width - petSize.width - 40, y: display.y + display.height - petSize.height - 40 }, display)
     pet = createWindow({ ...petBounds, frame: false, show: false, resizable: false, movable: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, hasShadow: false }, '/pet.html')
     main.on('close', (event) => {

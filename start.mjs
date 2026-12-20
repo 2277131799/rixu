@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { loadEnvFile } from 'node:process'
 import { fileURLToPath } from 'node:url'
@@ -12,10 +12,18 @@ import { createSecretary } from './lib/secretary.mjs'
 import { createWorkspaceSync } from './lib/workspace-sync.mjs'
 import { previewStatement } from './lib/statement.mjs'
 import { createSecretarySpeech } from './lib/secretary-speech.mjs'
+import { openDeviceVault } from './lib/device-vault.mjs'
+import { createCloudModel } from './lib/cloud-model.mjs'
+import { createBailianSpeech, maxRecording } from './lib/bailian-speech.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const envFile = join(root, '.env.local')
 if (existsSync(envFile)) loadEnvFile(envFile)
+const android = process.env.RIXU_ANDROID === '1'
+const mobileToken = process.env.RIXU_ANDROID_TOKEN
+if (android && !/^[a-f0-9]{64}$/.test(mobileToken ?? '')) throw new Error('Android 本地服务初始化失败。')
+const prefix = android ? '/' + mobileToken : ''
+delete process.env.RIXU_ANDROID_TOKEN
 let port = Number(process.env.ASSISTANT_PORT || 43771)
 let address = 'http://127.0.0.1:' + port
 const noWindow = process.argv.includes('--no-window')
@@ -24,16 +32,25 @@ const widgetKey = randomUUID()
 let widget = null
 let nativeSeen = -Infinity
 const workspaceFile = process.env.ASSISTANT_DATA || join(root, '.data', 'workspace.json')
-const sync = createWorkspaceSync(workspaceFile, fetch, process.env.RIXU_SYNC_PROJECT ?? join(root, 'supabase', 'project.json'), process.env)
+const vault = await openDeviceVault(join(dirname(workspaceFile), 'sync'), process.env.RIXU_DEVICE_KEY)
+delete process.env.RIXU_DEVICE_KEY
+const sync = createWorkspaceSync(workspaceFile, fetch, process.env.RIXU_SYNC_PROJECT ?? join(root, 'supabase', 'project.json'), process.env, { vault: vault?.('session') })
+await sync.restore().catch(() => {})
 const store = sync.store
 const business = createBusiness(store)
-const secretary = createSecretary(secretaryPreferences(store), business)
-const speech = createSecretarySpeech([process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs'), join(dirname(workspaceFile), 'voice-packs')].filter(Boolean))
+const preferences = secretaryPreferences(store)
+const cloud = android ? await createCloudModel(vault?.('model-api')) : null
+const modelTransport = cloud?.request ?? fetch
+const secretary = createSecretary(cloud ? { ...preferences, read: () => ({ ...preferences.read(), model: cloud.model() }) } : preferences, business, modelTransport,
+  cloud ? { connect: () => ({ state: cloud.status().configured ? 'online' : 'disabled', name: cloud.model().name }) } : undefined)
+const bailianSpeech = await createBailianSpeech(vault?.('bailian-speech'), cloud?.bailianKey)
+const speech = cloud ? bailianSpeech : createSecretarySpeech([process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs'), join(dirname(workspaceFile), 'voice-packs')].filter(Boolean))
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
   '/views.js': ['views.js', 'text/javascript; charset=utf-8'],
+  '/dictation.js': ['dictation.js', 'text/javascript; charset=utf-8'],
   '/planner.js': ['planner.js', 'text/javascript; charset=utf-8'],
   '/ui.js': ['ui.js', 'text/javascript; charset=utf-8'],
   '/journal.js': ['journal.js', 'text/javascript; charset=utf-8'],
@@ -48,8 +65,7 @@ const json = (response, result, status = 200) => {
   response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
   response.end(JSON.stringify(result))
 }
-async function body(request, limit = 600000) {
-  if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) fail('请求须使用 JSON。')
+async function readBody(request, limit) {
   const chunks = []
   let size = 0
   for await (const chunk of request) {
@@ -57,8 +73,13 @@ async function body(request, limit = 600000) {
     if (size > limit) throw Object.assign(new Error('请求内容过大。'), { status: 413 })
     chunks.push(chunk)
   }
+  return Buffer.concat(chunks)
+}
+async function body(request, limit = 600000) {
+  if (!/^application\/json(?:;|$)/i.test(request.headers['content-type'] ?? '')) fail('请求须使用 JSON。')
+  const bytes = await readBody(request, limit)
   try {
-    const data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+    const data = JSON.parse(bytes.toString('utf8'))
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error()
     return data
   } catch { return fail('请求数据无效。') }
@@ -71,11 +92,13 @@ const server = createServer(async (request, response) => {
   try {
     if (request.headers.host !== '127.0.0.1:' + port || (request.headers.origin && request.headers.origin !== address)) return json(response, { error: '仅接受本机应用请求。' }, 403)
     const url = new URL(request.url, address)
-    const path = url.pathname
+    if (!url.pathname.startsWith(prefix + '/')) return json(response, { error: '找不到此页面。' }, 404)
+    const path = url.pathname.slice(prefix.length)
     const method = request.method
     if (method === 'GET' && Object.hasOwn(files, path)) {
       const [file, type] = files[path]
-      const content = await readFile(join(root, 'public', file))
+      const bytes = await readFile(join(root, 'public', file))
+      const content = android && path === '/' ? bytes.toString('utf8').replace('<html lang="zh-CN">', '<html lang="zh-CN" data-platform="android">') : bytes
       response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' })
       return response.end(content)
     }
@@ -89,7 +112,7 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/secretary') {
       const kind = url.searchParams.get('kind') ?? 'manual'
       if (!['manual', 'morning', 'evening'].includes(kind)) fail('无效简报类型。')
-      return json(response, { config: { ...secretary.config(), voiceAvailable: speech.available }, report: secretary.panel(Date.now(), kind) })
+      return json(response, { config: { ...secretary.config(), voiceAvailable: speech.available, voiceService: bailianSpeech.status(), ...(cloud && { cloud: cloud.status() }) }, report: secretary.panel(Date.now(), kind) })
     }
     if (method === 'GET' && path.startsWith('/api/business/')) {
       const period = url.searchParams.get('period') ?? undefined
@@ -97,9 +120,22 @@ const server = createServer(async (request, response) => {
       return json(response, business.query(path.split('/')[3], { period, date }))
     }
     if (method === 'POST' && path.startsWith('/api/')) {
+      if (path === '/api/secretary/transcribe') {
+        if (!secretary.config().enabled) fail('请先开启秘书模式。')
+        const cancellation = new AbortController()
+        response.once('close', () => { if (!response.writableFinished) cancellation.abort() })
+        const recording = await readBody(request, maxRecording)
+        try {
+          const text = await bailianSpeech.transcribe(recording, request.headers['content-type']?.split(';')[0], cancellation.signal)
+          if (!cancellation.signal.aborted) return json(response, { text })
+        } catch (error) { if (!cancellation.signal.aborted) throw error }
+        return
+      }
       const data = await body(request, path === '/api/ledger/statement' ? 5700000 : 600000)
       if (path === '/api/workspace') return json(response, await sync.action(data))
-      if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, secretary.config().model))
+      if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, secretary.config().model, modelTransport))
+      if (path === '/api/secretary/cloud-model' && cloud) return json(response, await cloud.configure(data))
+      if (path === '/api/secretary/voice-service') return json(response, await bailianSpeech.configure(data))
       if (path === '/api/secretary/greeting' || path === '/api/secretary/speech') {
         const cancellation = new AbortController()
         response.once('close', () => { if (!response.writableFinished) cancellation.abort() })
@@ -124,10 +160,10 @@ const server = createServer(async (request, response) => {
       }
       if (path.startsWith('/api/business/')) return json(response, business.execute(path.split('/')[3], data.action, data.args))
       if (path === '/api/secretary/due') return json(response, secretary.due(data.trigger))
-      if (path === '/api/secretary/config') return json(response, secretary.configure(data))
+      if (path === '/api/secretary/config') return json(response, secretary.configure(cloud ? { ...data, model: undefined } : data))
       if (path === '/api/secretary/model-connect') return json(response, await secretary.connectModel())
-      if (path === '/api/secretary/model-list') return json(response, await secretary.listModels(data))
-      if (path === '/api/secretary/model-test') return json(response, await secretary.testModel(data))
+      if (path === '/api/secretary/model-list' && !cloud) return json(response, await secretary.listModels(data))
+      if (path === '/api/secretary/model-test' && !cloud) return json(response, await secretary.testModel(data))
       if (path === '/api/secretary/command') return json(response, await sync.withWorkspace(() => secretary.command(data.text)))
       if (path === '/api/secretary/quick') return json(response, secretary.quick(data.module, data.action, data.args))
       if (path === '/api/secretary/known') return json(response, secretary.acknowledge(data.date, data.kind))
@@ -175,9 +211,13 @@ server.on('error', async (error) => {
   console.error(error.message)
   process.exitCode = 1
 })
-server.listen(port, '127.0.0.1', () => {
+server.listen(port, '127.0.0.1', async () => {
   port = server.address().port
   address = 'http://127.0.0.1:' + port
+  if (android && process.env.RIXU_ANDROID_READY) {
+    await writeFile(process.env.RIXU_ANDROID_READY, String(port), { mode: 0o600 })
+    return
+  }
   console.log('Desk Companion: ' + address)
   launchWidget()
   launchWindow()

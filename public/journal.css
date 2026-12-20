@@ -30,7 +30,7 @@
 .catalog-row .row-actions { grid-column:4; flex-wrap:wrap; justify-content:flex-end; }
 .catalog-row small { display:block; color:#667483; }
 .journal-thumb { width:42px; height:42px; border-radius:8px; object-fit:cover; }
-.food-thumb { display:inline-block; color:transparent; background:#e9e9e4 url('/food-atlas.png') var(--x) var(--y)/400% 400%; }
+.food-thumb { display:inline-block; color:transparent; background:#e9e9e4 url('food-atlas.png') var(--x) var(--y)/400% 400%; }
 .catalog-symbol { display:grid; place-items:center; background:#e4f1f0; color:#296f69; font-size:22px; }
 .food-density.low { background:#2e9c69; }
 .food-density.medium { background:#d9a21d; }

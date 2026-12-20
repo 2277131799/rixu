@@ -1,9 +1,10 @@
 # 日序版本记录
 
-每个发行版本提供 Windows x64 ZIP 和 SHA-256 校验值。前三个版本的源码归档来自各发行包随附的应用文件，通过独立的 `codex/version-archive` 分支保存。最新版标签对应 `main` 的发布提交。日期标签用于区分发行包。
+发行版本提供 Windows x64 ZIP 和 SHA-256 校验值。从 1.2.0 起也提供 Android APK。前三个版本的源码归档来自各发行包随附的应用文件，通过独立的 `codex/version-archive` 分支保存。最新版标签对应 `main` 的发布提交。
 
 | 版本 | 变化 | 发行包 |
 | --- | --- | --- |
+| [1.2.0](https://github.com/2277131799/rixu/releases/tag/v1.2.0) | 双端秘书语音识别，安卓原生 Serena 播报和沙漏图标。两端支持 30 天自动登录。 | `Rixu-Windows-x64-1.2.0.zip`、`Rixu-Android-1.2.0.apk` |
 | [2026.12.20 Supabase](https://github.com/2277131799/rixu/releases/tag/v2026.12.20-supabase) | 邮箱登录与跨端同步。秘书只保留离线 Serena，登录后预载首条提醒，打开面板播放。 | `Rixu-Windows-x64-Supabase.zip` |
 | [2026.12.20 Serena](https://github.com/2277131799/rixu/releases/tag/v2026.12.20-serena) | 默认音色改为 Qwen3-TTS Serena。Windows 包内置离线模型，另提供百炼云端音色选项。 | `Rixu-Windows-x64-Serena.zip` |
 | [2026.12.19 桌面版](https://github.com/2277131799/rixu/releases/tag/v2026.12.19-desktop) | Electron 桌面应用，提供静态桌面秘书、四边收起与 Windows 女声。 | `Rixu-Windows-x64.zip` |
