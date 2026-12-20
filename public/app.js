@@ -264,24 +264,58 @@ async function delayForm(id, via) {
   editorView('延后事项', form(via || 'tasks', 'delay', fieldDate('date', '新的日期', date) + fieldTime('time', '新的开始时间（可选）', item.time, true), '确认延后', id))
 }
 
+let speechPlayback
+function stopSpeech() {
+  speechPlayback?.abort()
+  speechPlayback = null
+}
+
+async function playSpeech(requests) {
+  stopSpeech()
+  const playback = new AbortController()
+  speechPlayback = playback
+  try {
+    for (const data of requests) {
+      const response = await fetch('/api/secretary/speech', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data), signal: playback.signal,
+      })
+      if (!response.ok) throw new Error((await response.json()).error ?? '语音合成失败。')
+      const url = URL.createObjectURL(await response.blob())
+      const audio = new Audio(url)
+      try {
+        if (playback.signal.aborted) return
+        await new Promise((resolve, reject) => {
+          audio.onended = resolve
+          audio.onerror = () => reject(new Error('音频无法播放。'))
+          playback.signal.addEventListener('abort', resolve, { once: true })
+          audio.play().catch(reject)
+        })
+      } finally {
+        audio.pause()
+        URL.revokeObjectURL(url)
+      }
+    }
+  } catch (error) {
+    if (!playback.signal.aborted) toast(error.name === 'NotAllowedError' ? '浏览器已拦截自动播放，可点「听问候」手动播放。' : error.message)
+  } finally {
+    if (speechPlayback === playback) speechPlayback = null
+  }
+}
+
 function speak(text, manual = false) {
   if (!state.config?.enabled || (!state.config?.voice && !manual)) return
-  if (window.rixuDesktop) return window.rixuDesktop.speak(text)
-  const synthesis = window.speechSynthesis
-  const voices = (synthesis?.getVoices() ?? []).filter((item) => item.localService && /^zh[-_](?:CN|TW)$/i.test(item.lang))
-  const voice = voices.find(({ name }) => /yaoyao|瑶瑶/i.test(name)) ??
-    voices.find(({ name }) => /xiaoxiao|xiaoyi|huihui|ting[- ]?ting|meijia|晓晓|晓伊|慧慧|婷婷|美佳|female|女声/i.test(name))
-  if (!voice) {
-    if (manual) toast('浏览器未找到本机中文女声。可安装中文语音包，或使用日序桌面版。')
-    return
+  const parts = []
+  let remaining = text.trim()
+  while (remaining.length) {
+    let end = Array.from(remaining).slice(0, 300).join('').length
+    if (end < remaining.length) {
+      const naturalEnd = [...remaining.slice(0, end).matchAll(/[。！？；，\n]/g)].at(-1)?.index
+      if (naturalEnd > 100) end = naturalEnd + 1
+    }
+    parts.push({ text: remaining.slice(0, end) })
+    remaining = remaining.slice(end).trimStart()
   }
-  synthesis.cancel()
-  const speech = new SpeechSynthesisUtterance(text)
-  speech.voice = voice
-  speech.lang = voice.lang
-  speech.pitch = 1.12
-  speech.rate = 0.96
-  synthesis.speak(speech)
+  return playSpeech(parts)
 }
 function reportRows(items, commands = true) {
   return items.length ? items.map((task) => `<div class="brief-row"><span><strong>${esc(task.title)}</strong><small>${task.date} ${task.time || '全天'}</small></span>${commands && task.status === 'open' ? `<div>${button('完成', 'quick-complete', `data-id="${task.id}"`, 'compact')}${button('延后', 'delay', `data-id="${task.id}" data-via="secretary"`, 'compact')}</div>` : ''}</div>`).join('') : '<p class="muted">暂无记录</p>'
@@ -512,14 +546,18 @@ document.addEventListener('submit', async (event) => {
   try {
     const args = await formValues(node)
     const { module, command } = node.dataset
-    if (node.dataset.form === 'settings') {
+    if (node.dataset.form === 'secretary-speech') {
+      await api('secretary/speech/settings', args)
+      stopSpeech()
+      await load('settings')
+      toast('秘书音色已保存')
+    } else if (node.dataset.form === 'settings') {
       args.custom = Object.fromEntries(['morning', 'evening', 'query', 'success'].map((key) => [key, args['copy-' + key]]))
       args.model = modelValues(args)
       await api('secretary/config', args)
       if (!args.enabled) {
         reports = []
-        window.rixuDesktop?.speak('')
-        window.speechSynthesis?.cancel()
+        stopSpeech()
       }
       await load('settings')
       toast('秘书设置已保存')
@@ -651,6 +689,15 @@ document.addEventListener('click', async (event) => {
         return
       }
       case 'speak-greeting': return speak($('#greeting-text').textContent, true)
+      case 'speech-preview': {
+        control.disabled = true
+        try {
+          const { voice, shanghaiStyle } = control.form.elements
+          await playSpeech([{ previewVoice: voice.value, shanghaiStyle: shanghaiStyle?.value }])
+        }
+        finally { control.disabled = false }
+        return
+      }
       case 'journal-ledger-tab': state.ledgerTab = value; return paintJournal()
       case 'journal-period': state.ledgerPeriod = value; return await load()
       case 'journal-editor': {
@@ -838,13 +885,11 @@ document.addEventListener('click', async (event) => {
   }
 })
 window.rixuDesktop?.onSecretary(() => $('[data-action="secretary"].top-secretary')?.click())
-window.rixuDesktop?.onVoiceError(toast)
-if (!window.rixuDesktop) window.speechSynthesis?.getVoices()
 void refreshWorkspace()
 setInterval(refreshWorkspace, 8000)
 dialog.addEventListener('close', () => {
   ++commandSequence
-  window.speechSynthesis?.cancel()
+  stopSpeech()
   commandDraft = $('#secretary-command')?.value ?? commandDraft
   reports = []
   report = null

@@ -1,14 +1,14 @@
 const { app, BrowserWindow, Menu, ipcMain, screen } = require('electron')
 const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
-const { join } = require('node:path')
-const { existsSync, readFileSync } = require('node:fs')
+const { dirname, join } = require('node:path')
+const { existsSync } = require('node:fs')
 const { petSize, fitPet, dockPet, dragOffset } = require('./pet-placement.cjs')
 
 app.setName('日序')
 app.setAppUserModelId('com.rixu.desktop')
 
-let main, pet, service, speaker, origin, drag, closing = false, petEnabled = true
+let main, pet, service, origin, drag, closing = false, petEnabled = true
 let workspacePath
 
 function startService() {
@@ -16,7 +16,8 @@ function startService() {
   const olderWorkspace = join(app.getAppPath(), '.data', 'workspace.json')
   workspacePath = process.env.ASSISTANT_DATA || (!app.isPackaged && existsSync(olderWorkspace) ? olderWorkspace : join(app.getPath('userData'), 'workspace.json'))
   service = spawn(process.execPath, [bundled, '--no-browser'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ASSISTANT_PORT: '0', ASSISTANT_DATA: workspacePath },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ASSISTANT_PORT: '0', ASSISTANT_DATA: workspacePath,
+      RIXU_VOICE_PACKS: process.env.RIXU_VOICE_PACKS || join(app.isPackaged ? dirname(process.execPath) : app.getAppPath(), 'voice-packs') },
     windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
   })
   service.stderr.on('data', (data) => process.stderr.write(data))
@@ -35,7 +36,7 @@ function startService() {
 function createWindow(options, pathname) {
   const window = new BrowserWindow({
     ...options,
-    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, preload: join(__dirname, 'preload.cjs') },
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required', preload: join(__dirname, 'preload.cjs') },
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   const allowed = origin + pathname
@@ -105,27 +106,6 @@ ipcMain.on('rixu:pet-visible', (event, enabled) => {
   if (!enabled) pet.hide()
 })
 
-ipcMain.on('rixu:voice', (event, message) => {
-  if (!from(event, main, '/') || typeof message !== 'string' || message.length > 1800 || process.platform !== 'win32') return
-  speaker?.kill()
-  speaker = null
-  if (!message) return
-  const system = process.env.SystemRoot || 'C:\\Windows'
-  const script = readFileSync(join(__dirname, 'voice.ps1'), 'utf8')
-  const command = Buffer.from(script, 'utf16le').toString('base64')
-  const playback = spawn(join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-EncodedCommand', command], { windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
-  speaker = playback
-  playback.on('error', () => {})
-  playback.once('close', (code) => {
-    if (speaker !== playback) return
-    speaker = null
-    if (code === 0 || closing || main.isDestroyed()) return
-    main.webContents.send('rixu:voice-error', code === 2 ? '请在 Windows 语音设置中安装中文女声。' : 'Windows 语音暂时无法播放。')
-  })
-  playback.stdin.on('error', () => {})
-  playback.stdin.end(message, 'utf8')
-})
-
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   app.on('second-instance', () => showMain())
@@ -145,5 +125,5 @@ else {
   })
   app.on('activate', () => showMain())
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', () => { closing = true; if (drag) clearInterval(drag.interval); speaker?.kill(); service?.kill() })
+  app.on('before-quit', () => { closing = true; if (drag) clearInterval(drag.interval); service?.kill() })
 }

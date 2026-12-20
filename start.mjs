@@ -10,6 +10,7 @@ import { createBusiness } from './lib/business.mjs'
 import { createSecretary } from './lib/secretary.mjs'
 import { createWorkspaceSync } from './lib/workspace-sync.mjs'
 import { previewStatement } from './lib/statement.mjs'
+import { createSecretarySpeech } from './lib/secretary-speech.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 let port = Number(process.env.ASSISTANT_PORT || 43771)
@@ -19,10 +20,12 @@ const noBrowser = noWindow || process.argv.includes('--no-browser')
 const widgetKey = randomUUID()
 let widget = null
 let nativeSeen = -Infinity
-const sync = createWorkspaceSync(process.env.ASSISTANT_DATA || join(root, '.data', 'workspace.json'))
+const workspaceFile = process.env.ASSISTANT_DATA || join(root, '.data', 'workspace.json')
+const sync = createWorkspaceSync(workspaceFile)
 const store = sync.store
 const business = createBusiness(store)
 const secretary = createSecretary(secretaryPreferences(store), business)
+const speech = createSecretarySpeech(workspaceFile, [process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs')].filter(Boolean))
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
@@ -61,7 +64,7 @@ const server = createServer(async (request, response) => {
   response.setHeader('X-Content-Type-Options', 'nosniff')
   response.setHeader('Referrer-Policy', 'no-referrer')
   response.setHeader('X-Frame-Options', 'DENY')
-  response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  response.setHeader('Content-Security-Policy', "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
   try {
     if (request.headers.host !== '127.0.0.1:' + port || (request.headers.origin && request.headers.origin !== address)) return json(response, { error: '仅接受本机应用请求。' }, 403)
     const url = new URL(request.url, address)
@@ -83,7 +86,7 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/secretary') {
       const kind = url.searchParams.get('kind') ?? 'manual'
       if (!['manual', 'morning', 'evening'].includes(kind)) fail('无效简报类型。')
-      return json(response, { config: secretary.config(), report: secretary.panel(Date.now(), kind), greeting: url.searchParams.has('greeting') ? secretary.greetingText() : undefined })
+      return json(response, { config: { ...secretary.config(), speech: await speech.status() }, report: secretary.panel(Date.now(), kind), greeting: url.searchParams.has('greeting') ? secretary.greetingText() : undefined })
     }
     if (method === 'GET' && path.startsWith('/api/business/')) {
       const period = url.searchParams.get('period') ?? undefined
@@ -95,6 +98,18 @@ const server = createServer(async (request, response) => {
       if (path === '/api/workspace') return json(response, await sync.action(data))
       if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, secretary.config().model))
       if (path === '/api/secretary/greeting') return json(response, await secretary.greeting())
+      if (path === '/api/secretary/speech/settings') return json(response, await speech.configure(data))
+      if (path === '/api/secretary/speech') {
+        if (!secretary.config().enabled) fail('请先开启秘书模式。')
+        const cancellation = new AbortController()
+        response.once('close', () => { if (!response.writableFinished) cancellation.abort() })
+        try {
+          const wav = await speech.synthesize(data, cancellation.signal)
+          if (cancellation.signal.aborted) return
+          response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' })
+          return response.end(wav)
+        } catch (error) { if (!cancellation.signal.aborted) throw error; return }
+      }
       if (path === '/api/focus/desktop') {
         if (request.headers['x-desk-widget'] !== widgetKey) return json(response, { error: '桌面小窗尚未连接。' }, 403)
         if (!['rest', 'next', 'end'].includes(data.action) || typeof data.args?.session !== 'string') fail('无效的轮次操作。')

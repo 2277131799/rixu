@@ -159,6 +159,7 @@ function cycle({ data }) {
 function settings({ config }) {
   const custom = config.templates.custom ?? config.templates.concise
   const model = config.model
+  const speech = config.speech
   return heading('秘书设置', '晨间简报在当天首次打开时触发，晚间简报在设定时间展示。各业务提醒可随时主动查询。') +
     panel('呈报偏好', `<form class="form" data-form="settings"><div class="fields">
       ${field('persona', '问候风格', config.persona, { options: [['professional', '专业'], ['enthusiastic', '热情'], ['practical', '务实']] })}
@@ -174,7 +175,16 @@ function settings({ config }) {
         <label class="field" id="model-list-field" hidden><span>服务可用模型</span><select id="model-list-picker"></select></label>
         <div id="model-autostart" ${model.protocol === 'compatible' ? '' : 'hidden'}>${field('modelAutoStart', '按需启动 LM Studio 并加载模型', model.autoStart, { type: 'checkbox' })}</div>
       </div><div class="actions">${button('获取模型列表', 'model-list')}${button('测试连接', 'model-test')}<p id="model-test-result" role="status"></p></div></section>
-      <p class="form-error" aria-live="polite"></p><button type="submit" class="button primary">保存设置</button></form>`, '', 'settings-panel')
+      <p class="form-error" aria-live="polite"></p><button type="submit" class="button primary">保存设置</button></form>`, '', 'settings-panel') +
+    panel('秘书音色', `<form class="form" data-form="secretary-speech"><div class="fields">
+      ${field('voice', '朗读音色', speech.voice, { options: speech.options })}
+      ${speech.localShanghai ? field('shanghaiStyle', '沪语语气', speech.shanghaiStyle, { options: speech.shanghaiStyles }) : ''}
+      ${field('region', '百炼地域', speech.region, { options: [['cn-beijing', '中国内地（北京）'], ['ap-southeast-1', '新加坡']] })}
+      ${field('workspace', '百炼工作空间 ID', speech.workspace, { optional: true, attrs: 'maxlength="64"' })}
+      ${field('apiKey', '百炼 API Key', '', { type: 'password', optional: true, attrs: 'autocomplete="new-password" maxlength="256"' })}
+      ${speech.hasSavedApiKey ? field('clearApiKey', '清除本机保存的密钥', false, { type: 'checkbox' }) : ''}</div>
+      <p class="muted">${speech.localSerena ? 'Serena 离线包已就绪。' : 'Serena 可通过离线包或百炼朗读。'}Kiki、Seren、Bellona、Mia 和 Katerina 使用百炼云端合成。云端合成会上传本次朗读的文字，并使用你的百炼额度。API Key 保存在本机。</p>
+      <div class="actions"><button type="submit" class="button primary">保存音色</button>${button('试听所选音色', 'speech-preview')}</div><p class="form-error" aria-live="polite"></p></form>`, '', 'settings-panel')
 }
 
 export const views = { home, tasks, schedule, planner, notes, focus, holidays, habits, health, finance, sleep, cycle, settings }
