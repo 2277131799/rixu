@@ -1,6 +1,6 @@
 export const names = {
   home: '今日总览', tasks: '四象限清单', schedule: '日程', planner: '规划', notes: '备忘录', focus: '番茄钟',
-  holidays: '节日提醒', habits: '习惯打卡', health: '健康', finance: '财务管理', sleep: '睡眠记录', cycle: '生理期', settings: '秘书设置',
+  holidays: '节日提醒', habits: '习惯打卡', health: '健康', finance: '财务管理', sleep: '睡眠记录', cycle: '生理期', apps: '应用', goals: '目标', friends: '好友', find: '好友查找', moments: '朋友圈', mine: '我的', settings: '秘书设置',
 }
 export const quadrants = ['重要且紧急', '重要不紧急', '不重要但紧急', '不重要不紧急']
 export const quadNotes = ['优先处理', '提前安排', '快速处理', '灵活安排']
@@ -21,6 +21,13 @@ export const icons = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M5 12h14m-6-6 6 6-6 6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  apps: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  goals: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  friends: '<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m2-17a3 3 0 0 1 0 6m0 4a5 5 0 0 1 4 5v2"/>',
+  find: '<circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5"/>',
+  moments: '<circle cx="12" cy="12" r="9"/><path d="m12 6 4 2 2 4-2 4-4 2-4-2-2-4 2-4Z"/>',
+  mine: '<circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/>',
+  chat: '<path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-6 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 10h.01m4 0h.01m4 0h.01"/>',
   mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-3 0h6"/>',
   grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',

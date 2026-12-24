@@ -13,8 +13,8 @@ import { createWorkspaceSync } from './lib/workspace-sync.mjs'
 import { previewStatement } from './lib/statement.mjs'
 import { createSecretarySpeech } from './lib/secretary-speech.mjs'
 import { openDeviceVault } from './lib/device-vault.mjs'
-import { createCloudModel } from './lib/cloud-model.mjs'
-import { createBailianSpeech, maxRecording } from './lib/bailian-speech.mjs'
+import { cloudAddress, createCloudModel } from './lib/cloud-model.mjs'
+import { createBailianSpeech, maxRecording, speechType } from './lib/bailian-speech.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const envFile = join(root, '.env.local')
@@ -39,16 +39,22 @@ await sync.restore().catch(() => {})
 const store = sync.store
 const business = createBusiness(store)
 const preferences = secretaryPreferences(store)
-const cloud = android ? await createCloudModel(vault?.('model-api')) : null
-const modelTransport = cloud?.request ?? fetch
-const secretary = createSecretary(cloud ? { ...preferences, read: () => ({ ...preferences.read(), model: cloud.model() }) } : preferences, business, modelTransport,
-  cloud ? { connect: () => ({ state: cloud.status().configured ? 'online' : 'disabled', name: cloud.model().name }) } : undefined)
-const bailianSpeech = await createBailianSpeech(vault?.('bailian-speech'), cloud?.bailianKey)
-const speech = cloud ? bailianSpeech : createSecretarySpeech([process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs'), join(dirname(workspaceFile), 'voice-packs')].filter(Boolean))
+const cloud = await createCloudModel(vault?.('model-api'), fetch, { desktop: !android })
+const modelTransport = (url, options) => new URL(url).origin === cloudAddress ? cloud.request(url, options) : fetch(url, options)
+const localSecretary = createSecretary(preferences, business)
+const secretary = createSecretary({ ...preferences, read: () => {
+  const config = preferences.read()
+  return android || cloud.status().configured ? { ...config, model: cloud.model() } : config
+} }, business, modelTransport, { connect: (model) => model.address === cloudAddress ? cloud.connect() : localSecretary.connectModel() })
+const bailianSpeech = await createBailianSpeech(vault?.('bailian-speech'), cloud.bailianKey)
+const offlineSpeech = createSecretarySpeech([process.env.RIXU_VOICE_PACKS, join(root, 'voice-packs'), join(dirname(workspaceFile), 'voice-packs')].filter(Boolean))
+const speech = android ? bailianSpeech : offlineSpeech
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/style.css': ['style.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/modules.js': ['modules.js', 'text/javascript; charset=utf-8'],
+  '/modules.css': ['modules.css', 'text/css; charset=utf-8'],
   '/views.js': ['views.js', 'text/javascript; charset=utf-8'],
   '/dictation.js': ['dictation.js', 'text/javascript; charset=utf-8'],
   '/planner.js': ['planner.js', 'text/javascript; charset=utf-8'],
@@ -112,7 +118,7 @@ const server = createServer(async (request, response) => {
     if (method === 'GET' && path === '/api/secretary') {
       const kind = url.searchParams.get('kind') ?? 'manual'
       if (!['manual', 'morning', 'evening'].includes(kind)) fail('无效简报类型。')
-      return json(response, { config: { ...secretary.config(), voiceAvailable: speech.available, voiceService: bailianSpeech.status(), ...(cloud && { cloud: cloud.status() }) }, report: secretary.panel(Date.now(), kind) })
+      return json(response, { config: { ...secretary.config(), voiceAvailable: speech.available, voiceService: bailianSpeech.status(), cloud: cloud.status(), android, localModel: localSecretary.config().model }, report: secretary.panel(Date.now(), kind) })
     }
     if (method === 'GET' && path.startsWith('/api/business/')) {
       const period = url.searchParams.get('period') ?? undefined
@@ -133,8 +139,9 @@ const server = createServer(async (request, response) => {
       }
       const data = await body(request, path === '/api/ledger/statement' ? 5700000 : 600000)
       if (path === '/api/workspace') return json(response, await sync.action(data))
-      if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, secretary.config().model, modelTransport))
-      if (path === '/api/secretary/cloud-model' && cloud) return json(response, await cloud.configure(data))
+      if (path === '/api/social') return json(response, await sync.social(data.action, data.payload ?? {}))
+      if (path === '/api/ledger/statement') return json(response, await previewStatement(data, business.query('ledger').categories, (android ? secretary : localSecretary).config().model, android ? modelTransport : fetch))
+      if (path === '/api/secretary/cloud-model') return json(response, await cloud.configure(data))
       if (path === '/api/secretary/voice-service') return json(response, await bailianSpeech.configure(data))
       if (path === '/api/secretary/greeting' || path === '/api/secretary/speech') {
         const cancellation = new AbortController()
@@ -149,7 +156,7 @@ const server = createServer(async (request, response) => {
           if (!secretary.config().voice) fail('秘书语音已关闭。')
           const wav = await speech.speak(data.text, cancellation.signal)
           if (cancellation.signal.aborted) return
-          response.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': wav.length, 'Cache-Control': 'no-store' })
+          response.writeHead(200, { 'Content-Type': speechType(wav), 'Content-Length': wav.length, 'Cache-Control': 'no-store' })
           return response.end(wav)
         } catch (error) { if (!cancellation.signal.aborted) throw error; return }
       }
@@ -160,10 +167,10 @@ const server = createServer(async (request, response) => {
       }
       if (path.startsWith('/api/business/')) return json(response, business.execute(path.split('/')[3], data.action, data.args))
       if (path === '/api/secretary/due') return json(response, secretary.due(data.trigger))
-      if (path === '/api/secretary/config') return json(response, secretary.configure(cloud ? { ...data, model: undefined } : data))
+      if (path === '/api/secretary/config') return json(response, secretary.configure(android ? { ...data, model: undefined } : data))
       if (path === '/api/secretary/model-connect') return json(response, await secretary.connectModel())
-      if (path === '/api/secretary/model-list' && !cloud) return json(response, await secretary.listModels(data))
-      if (path === '/api/secretary/model-test' && !cloud) return json(response, await secretary.testModel(data))
+      if (path === '/api/secretary/model-list' && !android) return json(response, await localSecretary.listModels(data))
+      if (path === '/api/secretary/model-test' && !android) return json(response, await localSecretary.testModel(data))
       if (path === '/api/secretary/command') return json(response, await sync.withWorkspace(() => secretary.command(data.text)))
       if (path === '/api/secretary/quick') return json(response, secretary.quick(data.module, data.action, data.args))
       if (path === '/api/secretary/known') return json(response, secretary.acknowledge(data.date, data.kind))

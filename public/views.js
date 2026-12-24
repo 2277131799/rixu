@@ -1,5 +1,6 @@
 import { add, badge, button, dateLabel, duration, empty, esc, field, form, go, heading, ico, metric, money, numeric, panel, quadNotes, quadrants, recordButtons, row, shift, stamp, tabs } from './ui.js'
 import { planner } from './planner.js'
+import { apps, find, friends, goals, mine, moments } from './modules.js'
 
 const statuses = { open: '待处理', done: '已完成', canceled: '已取消' }
 const periods = [['day', '日'], ['week', '周'], ['month', '月'], ['year', '年']]
@@ -158,7 +159,7 @@ function cycle({ data }) {
 }
 function settings({ config }) {
   const custom = config.templates.custom ?? config.templates.concise
-  const model = config.model
+  const model = config.localModel ?? config.model
   const speech = config.voiceService
   return heading('秘书设置', '') +
     panel('呈报偏好', `<form class="form" data-form="settings"><div class="fields">
@@ -166,7 +167,7 @@ function settings({ config }) {
       ${field('enabled', '开启秘书模式', config.enabled, { type: 'checkbox' })}${field('voice', '秘书语音常开（Serena）', config.voice, { type: 'checkbox' })}
       ${field('evening', '晚间简报时间', config.evening, { type: 'time' })}${field('template', '秘书文案模板', config.template, { options: [['concise', '干练'], ['formal', '正式'], ['custom', '自定义']] })}
       <div id="custom-templates" class="template-fields" ${config.template === 'custom' ? '' : 'hidden'}>${[['morning', '晨间开头'], ['evening', '晚间开头'], ['query', '查询回复开头'], ['success', '操作成功回复']].map(([key, label]) => field('copy-' + key, label, custom[key], { optional: true, attrs: 'maxlength="200"' })).join('')}</div></div>
-      ${config.cloud ? '' : `<section class="model-settings"><h3>本地推理模型</h3>
+      ${config.android ? '' : `<section class="model-settings"><h3>本地推理模型</h3>
       <div class="fields">
         ${field('modelEnabled', '使用本地模型生成提醒和解析指令', model.enabled, { type: 'checkbox' })}
         ${field('modelProtocol', '服务协议', model.protocol, { options: [['ollama', 'Ollama'], ['compatible', 'OpenAI 兼容（如 LM Studio）']] })}
@@ -175,19 +176,19 @@ function settings({ config }) {
         <label class="field" id="model-list-field" hidden><span>服务可用模型</span><select id="model-list-picker"></select></label>
         <div id="model-autostart" ${model.protocol === 'compatible' ? '' : 'hidden'}>${field('modelAutoStart', '按需启动 LM Studio 并加载模型', model.autoStart, { type: 'checkbox' })}</div>
       </div><div class="actions">${button('获取模型列表', 'model-list')}${button('测试连接', 'model-test')}<p id="model-test-result" role="status"></p></div></section>`}
-      ${config.voice && !config.voiceAvailable ? `<p class="muted">${config.cloud ? '请在下方连接百炼语音以启用 Serena。' : '当前安装缺少 Serena 离线语音包。'}</p>` : ''}
+      ${config.voice && !config.voiceAvailable ? `<p class="muted">${config.android ? '请在下方连接百炼语音以启用 Serena。' : '当前安装缺少 Serena 离线语音包。'}</p>` : ''}
       <p class="form-error" aria-live="polite"></p><button type="submit" class="button primary">保存设置</button></form>`, '', 'settings-panel') +
     (config.cloud ? panel('外部大模型', `<form class="form" data-form="cloud-model"><div class="fields">
       ${field('provider', '模型服务', config.cloud.provider, { options: config.cloud.options })}
       ${field('apiKey', 'API 密钥', '', { type: 'password', optional: true, attrs: 'autocomplete="off" maxlength="512"' })}</div>
-      <p class="muted">${config.cloud.configured ? '已连接。' : ''}秘书使用模型服务处理指令和生成提醒。</p>
+      <p class="muted">${config.cloud.configured ? '已接入 ' + esc(config.cloud.options.find(([id]) => id === config.cloud.active)?.[1] ?? '') + '。' : ''}先为服务分别保存密钥，再选择自动连接。密钥只发送到所属服务。</p>
       <div class="actions"><button type="submit" value="connect" class="button primary">连接</button>${config.cloud.configured ? '<button type="submit" value="clear" class="button">清除密钥</button>' : ''}</div>
       <p class="form-error" aria-live="polite"></p></form>`, '', 'settings-panel') : '') +
     panel('百炼语音', `<form class="form" data-form="voice-service">
-      <p class="muted">${speech?.separate ? '已连接独立语音密钥。' : speech?.reuseModel ? '已使用外部大模型的百炼密钥。' : config.cloud ? '连接后支持 Serena 播报和普通话识别。使用 DeepSeek 或 OpenAI 时可在这里填写独立密钥。' : '可选。连接后使用百炼识别普通话，否则语音按钮调起 Windows 语音输入。'}${speech?.available ? '点击语音识别后，录音会发送给百炼转成文字。' : ' '}</p>
+      <p class="muted">${speech?.separate ? '已连接独立语音密钥。' : speech?.reuseModel ? '已使用外部大模型的百炼密钥。' : config.android ? '连接后支持 Serena 播报和普通话识别。使用 DeepSeek 或 OpenAI 时可在这里填写独立密钥。' : '可选。连接后使用百炼识别普通话，否则语音按钮调起 Windows 语音输入。'}${speech?.available ? '点击语音识别后，录音会发送给百炼转成文字。' : ' '}</p>
       ${field('apiKey', '百炼 API 密钥（中国内地）', '', { type: 'password', optional: true, attrs: 'autocomplete="off" maxlength="512"' })}
-      <div class="actions"><button type="submit" value="connect" class="button primary">连接百炼语音</button>${speech?.separate ? '<button type="submit" value="clear" class="button">清除独立密钥</button>' : ''}</div>
+      <div class="actions"><button type="submit" value="connect" class="button primary">连接或测试百炼语音</button>${speech?.separate ? '<button type="submit" value="clear" class="button">清除独立密钥</button>' : ''}</div>
       <p class="form-error" aria-live="polite"></p></form>`, '', 'settings-panel')
 }
 
-export const views = { home, tasks, schedule, planner, notes, focus, holidays, habits, health, finance, sleep, cycle, settings }
+export const views = { home, tasks, schedule, planner, notes, focus, holidays, habits, health, finance, sleep, cycle, apps, goals, mine, friends, find, moments, settings }

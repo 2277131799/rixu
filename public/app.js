@@ -1,4 +1,5 @@
 import { badge, button, esc, field, form, go, ico, names, numeric, quadrants, shift } from './ui.js'
+import { chat, comment, compose, friendSpace, goalEditor, goalNode, preparePhoto, readGoal, searchFriend } from './modules.js'
 import { focusChoices, views } from './views.js'
 import { createDictation, nativePlayback } from './dictation.js'
 import { catalogEditor, catalogItemEditor, catalogList, healthEditor, healthPage, ledgerEditor, ledgerPage, quantityEditor, statementPreview, updateEnergy } from './journal.js'
@@ -7,6 +8,7 @@ const $ = (selector) => document.querySelector(selector)
 const page = $('#content')
 const editor = $('#editor')
 const dialog = $('#report')
+const completion = $('#completion')
 const focusFinish = $('#focus-finish')
 const focusFloat = $('#focus-float')
 const isAndroid = document.documentElement.dataset.platform === 'android'
@@ -94,6 +96,7 @@ async function enterWorkspace(info) {
   workspaceVersion++
   workspaceReady = false
   if (dialog.open) closeReport()
+  if (completion.open) completion.close()
   dialog.replaceChildren()
   opening = true
   reports = []
@@ -141,28 +144,16 @@ function query(module, period, date) {
   if (date) params.set('date', date)
   return api('business/' + module + (params.size ? '?' + params.toString() : ''))
 }
+const social = (action, payload = {}) => api('social', { action, payload })
 const apply = (module, action, args = {}) => api('business/' + module, { action, args })
 const nav = (view) => `<button type="button" class="nav-item" data-view="${view}" aria-label="${names[view]}">${ico(view)}<span>${names[view]}</span></button>`
 $('#navigation').innerHTML = nav('home') + '<div class="nav-label">业务模块</div>' + Object.keys(names).slice(1, -1).map(nav).join('')
 $('#settings-nav').innerHTML = ico('settings') + '<span>秘书设置</span>'
 if (isAndroid) {
-  const menu = document.createElement('dialog')
-  menu.className = 'dialog mobile-navigation'
-  menu.setAttribute('aria-label', '业务菜单')
-  const close = document.createElement('button')
-  close.type = 'button'
-  close.textContent = '关闭菜单'
-  close.className = 'button mobile-close-nav'
-  close.addEventListener('click', () => menu.close())
-  const sidebar = $('.sidebar')
-  menu.append(close, sidebar)
-  menu.addEventListener('click', (event) => {
-    if (event.target === menu || event.target.closest('[data-view],[data-action]')) menu.close()
-  })
-  document.body.append(menu)
-  const toggle = $('#mobile-nav-toggle')
-  toggle.hidden = false
-  toggle.addEventListener('click', () => menu.showModal())
+  const bottom = $('#bottom-navigation')
+  bottom.hidden = false
+  bottom.innerHTML = [['apps','应用'],['tasks','事项'],['planner','规划'],['home','总览'],['mine','我的']].map(([view,label]) =>
+    '<button type="button" data-view="' + view + '">' + ico(view) + '<span>' + label + '</span></button>').join('')
 }
 
 function toast(message) {
@@ -203,7 +194,9 @@ async function load(view = state.view) {
     dataRequest = Promise.all([query('finance'), query('ledger', state.ledgerPeriod, state.ledgerDate)]).then(([finance, ledger]) => ({ ...finance, ledger }))
   } else if (view === 'health') {
     dataRequest = query('health', undefined, state.healthDate)
-  } else if (view !== 'settings') {
+  } else if (['friends','moments'].includes(view)) {
+    dataRequest = currentAccount ? social(view === 'friends' ? 'directory' : 'feed').catch((error) => ({ error: error.message })) : null
+  } else if (!['apps','find','mine','settings'].includes(view)) {
     dataRequest = query(view, view === 'focus' ? state.focusPeriod : view === 'sleep' ? state.sleepPeriod : undefined)
   }
   const [info, viewData] = await Promise.all([infoRequest, dataRequest])
@@ -221,13 +214,20 @@ async function load(view = state.view) {
     state.today = data?.today ?? manual.date
   }
   state.view = view
+  state.email = currentAccount
+  document.body.dataset.view = view
   state.data = data
   state.stats = stats
   document.querySelectorAll('.nav-item, .brand').forEach((item) => {
     if (item.dataset.view === view) item.setAttribute('aria-current', 'page')
     else item.removeAttribute('aria-current')
   })
-  $('#breadcrumb').innerHTML = '工作台 <span> / </span> ' + names[view]
+  const activeTab = ['tasks','planner','home','mine'].includes(view) ? view : ['settings','friends'].includes(view) ? 'mine' : 'apps'
+  $('#bottom-navigation').querySelectorAll('button').forEach((item) => {
+    if (item.dataset.view === activeTab) item.setAttribute('aria-current','page')
+    else item.removeAttribute('aria-current')
+  })
+  $('#breadcrumb').textContent = isAndroid ? names[view] : '工作台 / ' + names[view]
   $('#top-date').textContent = new Date(state.today + 'T12:00:00').toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'short' })
   if (['health', 'finance'].includes(view)) paintJournal()
   else page.innerHTML = views[view](state)
@@ -251,6 +251,7 @@ const opts = (values) => values.map((value) => [value, value])
 async function showRecord(module, id, kind, defaults = {}) {
   let data = state.view === module ? state.data : null
   if (!data) data = await query(module)
+  if (module === 'goals') return editorView(id ? '编辑目标' : '新建目标', goalEditor(data.goals.find((item) => item.id === id), state.today))
   let fields
   let command = id ? 'edit' : 'create'
   let title = id ? '编辑' : '新建'
@@ -262,7 +263,8 @@ async function showRecord(module, id, kind, defaults = {}) {
     fields = field('title', '事项名称', item.title, { attrs: 'maxlength="100"' }) +
       field('category', '事项分类', item.category ?? defaults.category ?? (state.category === '*' ? data.categories[0] : state.category), { options: opts(data.categories) }) +
       fieldDate('date', '安排日期', item.date ?? defaults.date ?? state.today) + fieldTime('time', '开始时间（可选）', item.time, true) +
-      field('quadrant', '象限', item.quadrant ?? defaults.quadrant ?? 1, { options: quadrants.map((name, i) => [i, name]) })
+      field('quadrant', '象限', item.quadrant ?? defaults.quadrant ?? 1, { options: quadrants.map((name, i) => [i, name]) }) +
+      field('note', '事项备注', item.note, { type:'textarea', rows:3, max:2000, optional:true })
   } else if (module === 'notes') {
     if (kind === 'type') return editorView('新建备忘录类型', form(module, kind, field('name', '类型名称', '', { attrs: 'maxlength="24"' })))
     const item = pick(data.notes)
@@ -330,10 +332,59 @@ async function openTask(id) {
   if (!item) throw new Error('找不到该待办。')
   const attr = `data-module="tasks" data-id="${id}"`
   editorView(esc(item.title), `<p class="muted">${item.date} ${item.time} · ${esc(item.category)} · ${quadrants[item.quadrant]}</p>
-    <div class="actions">${item.status === 'open' ? button('完成', 'direct', attr + ' data-command="complete"', 'primary') +
+    ${item.note ? '<p class="user-text">' + esc(item.note) + '</p>' : ''}<div class="actions">${item.status === 'open' ? button('完成', 'direct', attr + ' data-command="complete"', 'primary') +
       button('延后', 'delay', attr) + button('取消事项', 'direct', attr + ' data-command="cancel"') +
       button('调整象限', 'move-menu', attr + ` data-value="${item.quadrant}"`) : ''}${button('编辑', 'edit', attr)}</div>`)
 }
+function prepareChime() {
+  const Audio = window.AudioContext ?? window.webkitAudioContext
+  if (!Audio) return () => {}
+  try {
+    const audio = new Audio()
+    void audio.resume().catch(() => {})
+    return (play = true) => {
+      if (!play) { void audio.close().catch(() => {}); return }
+      const now = audio.currentTime
+      const note = audio.createOscillator()
+      const level = audio.createGain()
+      note.type = 'sine'
+      note.frequency.value = 880
+      level.gain.setValueAtTime(0.0001, now)
+      level.gain.exponentialRampToValueAtTime(0.18, now + 0.012)
+      level.gain.exponentialRampToValueAtTime(0.0001, now + 0.43)
+      note.connect(level)
+      level.connect(audio.destination)
+      note.start(now)
+      note.stop(now + 0.45)
+      note.onended = () => { void audio.close().catch(() => {}) }
+    }
+  } catch { return () => {} }
+}
+
+function celebrate(task) {
+  const colors = ['#4187e5','#49ba95','#eb9e52','#a98be7','#ee8296']
+  const ribbons = Array.from({ length: 22 }, (_, i) =>
+    '<i style="--x:' + ((i * 31) % 100) + '%;--delay:' + ((i * 17) % 360) + 'ms;--drift:' +
+    ((i * 19) % 95 - 47) + 'px;--color:' + colors[i % colors.length] + '"></i>').join('')
+  completion.innerHTML = '<header class="completion-head"><div class="confetti" aria-hidden="true">' + ribbons + '</div>' +
+    '<div class="completion-symbol" aria-hidden="true">✓</div><h2 id="completion-title">事项已完成</h2><p>' + esc(task.category) + '</p>' +
+    button(ico('close'), 'close-completion','aria-label="关闭完成弹窗"','icon-button') + '</header>' +
+    '<div class="completion-details"><h3>' + esc(task.title) + '</h3><dl><dt>安排</dt><dd>' + esc(task.date + ' ' + (task.time || '全天')) +
+    '</dd><dt>完成时间</dt><dd>' + esc(new Date(task.closedAt).toLocaleString('zh-CN')) + '</dd></dl>' +
+    '<form class="form" data-form="completion" data-id="' + esc(task.id) + '">' +
+    field('note','事项备注',task.note,{type:'textarea',rows:4,max:2000,optional:true}) +
+    '<p class="form-error" role="status"></p><div class="actions"><button type="submit" class="button primary">保存备注</button>' +
+    button('关闭', 'close-completion') + '</div></form></div>'
+  if (!completion.open) completion.showModal()
+}
+
+async function openChat(peer) {
+  const data = await social('chat',{ peer })
+  editorView('与 ' + esc(data.name) + ' 聊天', chat(data,peer) + button('刷新消息','friend-chat','data-id="' + esc(peer) + '"','compact'))
+  const feed = editor.querySelector('.chat-feed')
+  feed.scrollTop = feed.scrollHeight
+}
+
 async function delayForm(id, via) {
   const data = await query('tasks')
   const item = data.tasks.find((task) => task.id === id)
@@ -697,6 +748,37 @@ document.addEventListener('submit', async (event) => {
   const errorOutput = node.querySelector('.form-error')
   if (errorOutput) errorOutput.textContent = ''
   try {
+    if (node.dataset.form === 'goal') {
+      const args = readGoal(node)
+      if (args.kind === 'multi' && !args.children.length) throw new Error('请至少添加一个子目标。')
+      await apply('goals',node.dataset.id ? 'edit' : 'create',{ ...args, id:node.dataset.id })
+      editor.close()
+      await load('goals')
+      toast('目标已保存')
+      return
+    }
+    if (node.dataset.form === 'completion') {
+      await apply('tasks','note',{ id:node.dataset.id, note:node.elements.note.value })
+      completion.close()
+      await load()
+      toast('备注已保存')
+      return
+    }
+    if (node.dataset.form === 'social') {
+      const command = node.dataset.command
+      let data = Object.fromEntries(new FormData(node))
+      if (command === 'profile') data = { ...data, zone:Intl.DateTimeFormat().resolvedOptions().timeZone,
+        ...Object.fromEntries(['schedule','habits','focus','goals'].map((key)=>[key,node.elements[key].checked])) }
+      if (command === 'publish') { data.image = await preparePhoto(node.elements.photo.files[0]); delete data.photo }
+      if (command === 'send') data.peer = node.dataset.id
+      if (command === 'comment') data.post = node.dataset.id
+      await social(command, data)
+      if (command === 'send') { if (editor.open && node.isConnected) await openChat(data.peer); return }
+      if (editor.open && node.isConnected) editor.close()
+      await load()
+      toast(({ request:'已提交申请。对方接受后会出现在好友列表。', profile:'展示设置已保存', comment:'评论已发出', publish:'动态已发布' })[command])
+      return
+    }
     const args = await formValues(node)
     const { module, command } = node.dataset
     if (node.dataset.form === 'cloud-model') {
@@ -776,6 +858,20 @@ document.addEventListener('submit', async (event) => {
 
 document.addEventListener('change', (event) => {
   const target = event.target
+  if (target.matches('[data-goal-toggle]')) {
+    target.disabled = true
+    void apply('goals','toggle',{ id:target.dataset.id, step:target.dataset.step, done:target.checked }).then(() => {
+      const expanded = [...page.querySelectorAll('.goal-card details')].map((item)=>item.open)
+      return load('goals').then(() => page.querySelectorAll('.goal-card details').forEach((item,index) => { item.open = !!expanded[index] }))
+    }).catch((error) => { target.checked = !target.checked; target.disabled = false; toast(error.message) })
+    return
+  }
+  if (target.name === 'kind' && target.form?.dataset.form === 'goal') {
+    const steps = target.form.querySelector('.goal-group')
+    steps.hidden = steps.disabled = target.value !== 'multi'
+    if (!steps.hidden && !steps.querySelector('[data-goal-node]')) steps.querySelector('.goal-children').insertAdjacentHTML('beforeend',goalNode())
+    return
+  }
   const repaint = () => paintJournal()
   if (target.dataset.journalDate && target.value) {
     if (target.dataset.journalDate === 'finance') state.ledgerDate = target.value
@@ -901,17 +997,51 @@ document.addEventListener('click', async (event) => {
         if (!isAndroid && !state.config?.voiceService?.available) $('#secretary-command')?.focus()
         return await dictation.toggle(state.config?.voiceService?.available)
       }
-      case 'delete': return editorView('删除记录', '<p class="muted">删除后将无法在应用中恢复。</p>' + form(module, 'delete', '', '确认删除', id))
-      case 'direct':
+      case 'close-completion': return completion.close()
+      case 'goal-child': {
+        const parent = control.closest('[data-goal-node]') ?? control.closest('.goal-group')
+        if (parent.closest('form').querySelectorAll('[data-goal-node]').length >= 50) { toast('最多添加 50 个子目标。'); return }
+        const children = parent.querySelector(':scope > .goal-children')
+        children.insertAdjacentHTML('beforeend', goalNode({}, Number(parent.dataset.depth || 0) + 1))
+        children.lastElementChild.querySelector('input').focus()
+        return
+      }
+      case 'goal-remove': return control.closest('[data-goal-node]').remove()
+      case 'social-reload': return await load()
+      case 'find-friend': return editorView('查找好友',searchFriend())
+      case 'friend-space': {
+        const space = await social('space',{ peer:id })
+        return editorView('好友空间',friendSpace(space))
+      }
+      case 'friend-chat': return await openChat(id)
+      case 'friend-respond':
+        await social('respond',{ peer:id, status:value })
+        return await load('friends')
+      case 'compose-post': return editorView('发布动态',compose())
+      case 'comment-post': return editorView('发表评论',comment(id))
+      case 'post-like':
         control.disabled = true
+        try { await social('like',{ post:id, liked:value !== 'true' }); return await load('moments') }
+        finally { control.disabled = false }
+      case 'remove-post':
+        if (!window.confirm('删除这条动态？')) return
+        await social('delete-post',{ post:id })
+        return await load('moments')
+      case 'delete': return editorView('删除记录', '<p class="muted">删除后将无法在应用中恢复。</p>' + form(module, 'delete', '', '确认删除', id))
+      case 'direct': {
+        control.disabled = true
+        const chime = module === 'tasks' && command === 'complete' ? prepareChime() : null
+        let completed = false
         try {
-          await apply(module, command, id ? { id } : {})
+          const record = await apply(module, command, id ? { id } : {})
           if (module === 'focus') void syncFocus()
           if (editor.open) editor.close()
+          if (chime) { completed = true; chime(); celebrate(record) }
           await load()
-          toast(({ cancel: '事项已取消', complete: '事项已完成', check: '打卡成功', start: '已开始记录', end: '已结束记录', undo: '已撤销一次' })[command] ?? '已更新')
-        } finally { control.disabled = false }
+          if (!completed) toast(({ cancel: '事项已取消', complete: '事项已完成', check: '打卡成功', start: '已开始记录', end: '已结束记录', undo: '已撤销一次' })[command] ?? '已更新')
+        } finally { if (!completed) chime?.(false); control.disabled = false }
         return
+      }
       case 'offset': return selectDate(Number(value))
       case 'step-date': return selectDate(state.offset + Number(value))
       case 'schedule-add': return await showRecord('tasks', null, null, { date: shift(state.today, state.offset) })
@@ -1016,13 +1146,16 @@ document.addEventListener('click', async (event) => {
       case 'quick-complete':
       case 'quick-sleep': {
         control.disabled = true
+        const chime = action === 'quick-complete' ? prepareChime() : null
+        let completed = false
         try {
           const payload = action === 'quick-complete' ? { module: 'tasks', action: 'complete', args: { id } } : { module: 'sleep', action: 'start', args: {} }
-          await api('secretary/quick', payload)
+          const result = await api('secretary/quick', payload)
+          if (chime) { completed = true; chime(); celebrate(result.value) }
           await load()
           await refreshReport()
           if (dialog.open) void refreshReminder(++commandSequence).catch(() => {})
-        } finally { control.disabled = false }
+        } finally { if (!completed) chime?.(false); control.disabled = false }
       }
     }
   } catch (error) {

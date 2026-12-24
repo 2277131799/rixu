@@ -259,7 +259,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onBackPressed() {
         if (web == null) { super.onBackPressed(); return; }
-        web.evaluateJavascript("(() => { const dialog = document.querySelector('dialog[open]'); if (!dialog) return false; dialog.close(); return true })()",
+        web.evaluateJavascript("(() => { const dialog = (document.querySelector('#completion[open]') || Array.from(document.querySelectorAll('dialog[open]')).pop()); if (!dialog) return false; dialog.close(); return true })()",
             (closed) -> { if (!"true".equals(closed)) moveTaskToBack(true); });
     }
 

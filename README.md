@@ -2,7 +2,9 @@
 
 日序是运行在 Windows 和 Android 上的个人工作台。可以离线使用，也可以连接 Supabase，用同一个账号在电脑和手机上同步记录。
 
-[下载最新版](https://github.com/2277131799/rixu/releases/latest) · [历代版本与校验值](CHANGELOG.md)
+[下载最新版](https://github.com/2277131799/rixu/releases/latest) · [历代版本](CHANGELOG.md) · [MIT 许可证](LICENSE)
+
+本项目的原创源码采用 MIT 许可证。第三方依赖、运行库、模型和素材适用各自条款。
 
 <details>
 <summary>项目缘起（2026-12-15）</summary>
@@ -164,3 +166,10 @@ The LM Studio adapter discovers models via the model list endpoint and performs 
 - Run **node --test** in the source repository to validate briefing deduplication, command routing, Pomodoro timers, sleep tracking and core calculation logic.
 
 </details>
+
+## 1.3.0 内测版
+
+- 安卓底部导航包含「应用、事项、规划、总览、我的」。目标、好友查找和朋友圈放在应用页。
+- 勾选完成事项后可填写备注。备注同步到同一账号的工作区。目标可按层级拆分，目标页以年度范围内的最终子目标统计完成率。
+- Windows 的秘书设置支持通义千问、DeepSeek 及自动选择已配置的服务；云模型密钥只保存在本机。安卓「百炼语音」可点击连接或测试复验已有密钥。
+- 好友界面可按完整邮箱发申请、同意或拒绝申请、查看好友空间和发送文本消息。个人空间的四项展示默认关闭，开启后只对已确认的好友可见。朋友圈支持图文、评论和点赞。

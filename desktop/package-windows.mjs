@@ -9,7 +9,7 @@ const electron = JSON.parse(await readFile(new URL('../node_modules/electron/pac
 const electronZipDir = process.env.RIXU_ELECTRON_ZIP_DIR
 
 const paths = await packager({
-  dir: root, out: fileURLToPath(new URL('../dist/windows', import.meta.url)),
+  dir: root, out: process.env.RIXU_WINDOWS_OUT || fileURLToPath(new URL('../dist/windows', import.meta.url)),
   name: 'Rixu', executableName: 'Rixu', platform: 'win32', arch: 'x64', electronVersion: electron.version,
   asar: false, overwrite: true,
   ...(electronZipDir && { electronZipDir }),

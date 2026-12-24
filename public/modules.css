@@ -1,0 +1,70 @@
+.app-library { display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,220px),1fr));gap:12px }
+.app-tile,.friend-name { color:inherit;text-align:left;display:flex;align-items:center;gap:12px }
+.app-tile { background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;min-height:92px;box-shadow:0 3px 8px #244b7d0d }
+.app-tile:hover { border-color:#72a0d4 }
+.app-tile small,.friend-row small,.goal-step small { display:block;color:var(--muted);margin-top:4px }
+.module-icon { display:grid;place-items:center;flex:0 0 38px;height:38px;border-radius:12px;color:#1e5e9a;background:#e7f0fc }
+.module-icon svg,.dictate svg { width:20px;height:20px }
+.app-tile:nth-child(3n+2) .module-icon { color:#215f51;background:#def2eb }
+.app-tile:nth-child(3n) .module-icon { color:#8a4f22;background:#faede2 }
+.profile-strip { display:flex;gap:16px;align-items:center;background:#e7f2f9;border-radius:20px;padding:20px;margin-bottom:16px;overflow-wrap:anywhere }
+.profile-strip img { width:54px;height:54px }.profile-strip p { margin:5px 0 0 }
+.mine-links,.social-layout,.chat-feed,.goal-list,.moments-feed { display:grid;gap:12px }
+.mine-links .button { justify-self:start }
+.social-layout { grid-template-columns:repeat(auto-fit,minmax(min(100%,265px),1fr));align-items:start }
+.friend-row,.space-head,.moment header,.goal-card header,.shared-list li,.annual-progress div {
+  display:flex;align-items:center;justify-content:space-between;gap:12px
+}
+.friend-row { padding:10px 0;border-bottom:1px solid var(--line) }.friend-name { border:0;background:transparent;padding:0 }
+.space-head { padding-bottom:13px }.space-head + .panel { margin-top:8px }
+.shared-list,.moment-comments { margin:0;padding:0;list-style:none }
+.shared-list li,.moment-comments li { border-top:1px solid var(--line);padding:7px 0;overflow-wrap:anywhere }
+.chat-feed { max-height:48dvh;overflow:auto;padding:4px;align-content:start;margin-bottom:12px }
+.chat-bubble { background:#eff4fb;border-radius:14px 14px 14px 3px;margin:0;padding:10px 12px;justify-self:start;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere }
+.chat-bubble.mine { background:#dceefa;border-radius:14px 14px 3px 14px;justify-self:end }
+.chat-bubble small { display:block;color:var(--muted);margin-top:4px }
+.moments-feed { max-width:790px }.moment-photo { display:block;max-width:min(100%,500px);max-height:440px;object-fit:contain;border-radius:14px;margin-bottom:8px }
+.moment-comments { margin-top:10px }.user-text { white-space:pre-wrap;overflow-wrap:anywhere }
+.goal-card h2 { margin:2px 0 5px;overflow-wrap:anywhere }.goal-kind { color:var(--muted);font-size:.82rem }
+.goal-card progress,.annual-progress progress { width:100%;height:10px;accent-color:#1f73b7;margin:10px 0 }
+.goal-step { display:flex;align-items:start;gap:8px;margin:9px 0 }.goal-step input { flex:none;margin-top:3px }
+.goal-branch,.goal-node { border-left:2px solid #b7d2eb;padding-left:12px;margin:9px 0;min-width:0;overflow-wrap:anywhere }
+.goal-branch p { margin:4px 0 }.goal-group { border:1px solid var(--line);border-radius:12px;min-width:0;padding:10px }
+.goal-node-fields { display:grid;gap:8px }.goal-node .actions { margin:5px 0 }
+.annual-progress { position:sticky;bottom:0;background:#eef6fd;border:1px solid var(--line);border-radius:14px;padding:10px 15px;margin-top:16px;z-index:2 }
+.completion-dialog { max-width:510px;padding:0;border:0;border-radius:24px;background:#fff;overflow:hidden }
+.completion-dialog::backdrop { background:#172c4c85 }
+.completion-head { position:relative;isolation:isolate;background:linear-gradient(130deg,#eef6ff,#d5e9fe 70%,#c6e6e0);text-align:left;padding:25px 25px 20px;overflow:hidden }
+.completion-head h2 { margin:8px 0 0;font-size:1.8rem;color:#143659 }
+.completion-head p { margin:5px 0 0;color:#335c80 }
+.completion-head button { position:absolute;top:15px;right:14px }
+.completion-symbol { display:grid;place-items:center;width:50px;height:50px;color:#16725d;background:#fff;border-radius:16px;font-size:1.65rem;font-weight:700 }
+.completion-details { padding:20px 25px;max-height:55dvh;overflow:auto }
+.completion-details h3 { margin:0 0 7px;overflow-wrap:anywhere }.completion-details dl { display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;color:var(--muted);margin:0 0 18px }.completion-details dd { margin:0 }
+.confetti { pointer-events:none;position:absolute;inset:0;overflow:hidden;z-index:-1 }
+.confetti i { position:absolute;left:var(--x);top:-12px;width:7px;height:15px;border-radius:2px;background:var(--color);opacity:0;animation:rixu-confetti 1.35s var(--delay) ease-out both }
+@keyframes rixu-confetti { 18%{opacity:.95} 80%{opacity:.7} to { transform:translate(var(--drift),220px) rotate(440deg);opacity:0 } }
+@media(prefers-reduced-motion:reduce) { .confetti i { animation:none } }
+.report-dialog .command-form > div:first-of-type { display:grid;grid-template-columns:minmax(0,1fr) auto;min-width:0 }
+.report-dialog .command-form input { width:100%;min-width:0 }
+#bottom-navigation[hidden] { display:none }
+html[data-platform=android] .shell > .sidebar { display:none }
+html[data-platform=android] .workspace { min-width:0;padding-bottom:75px }
+html[data-platform=android] .topbar { background:#edf5fb;border-bottom:1px solid #c6ddeb }
+html[data-platform=android] .page { padding-inline:clamp(10px,4vw,20px) }
+html[data-platform=android] .page-heading h1 { font-size:clamp(1.45rem,5vw,1.85rem);overflow-wrap:anywhere }
+html[data-platform=android] #bottom-navigation:not([hidden]) { display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:5px 8px;position:fixed;bottom:0;inset-inline:0;z-index:15;background:#f8fbff;border-top:1px solid #ccdeed;box-shadow:0 -3px 15px #11285116 }
+#bottom-navigation button { min-height:51px;padding:4px 0;background:transparent;color:#456987;border:0;border-radius:12px;font:inherit;font-size:.78rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px }
+#bottom-navigation svg { width:21px;height:21px } #bottom-navigation button[aria-current=page] { background:#dcebf8;color:#143f67;font-weight:700 }
+html[data-platform=android] .app-library { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px }
+html[data-platform=android] .app-tile { flex-wrap:wrap;align-content:flex-start;gap:7px;padding:11px;min-height:98px;overflow-wrap:anywhere }
+html[data-platform=android] .module-icon { flex-basis:31px;height:31px }
+html[data-platform=android] .app-tile small { font-size:.75rem }
+html[data-platform=android] .completion-dialog { width:100%;max-width:none;margin:auto 0 0;max-height:90dvh;border-radius:24px 24px 0 0 }
+html[data-platform=android] .completion-details { padding-inline:16px }
+html[data-platform=android] #focus-float { bottom:68px }
+html[data-platform=android] #toast { bottom:72px }
+html[data-platform=android] .annual-progress { bottom:68px }
+html[data-platform=android] .planner-month-calendar { grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;min-width:0 }
+html[data-platform=android] .planner-month-cell { min-width:0;padding:4px }
+html[data-platform=android] .planner-month-items .planner-item { overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;padding-inline:2px }

@@ -14,3 +14,10 @@ node_modules/
 /移植包.zip
 /dist/
 /voice-packs/
+
+# Locally staged release files
+/Rixu-Windows-x64-*.zip
+/Rixu-Android-*.apk
+/日序-*-Windows-x64/
+/推广版本/
+/推广版本.zip

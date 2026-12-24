@@ -121,7 +121,8 @@ try {
   Checked $java -jar $apksigner sign --ks $keystore --ks-key-alias rixu --ks-pass 'env:RIXU_APK_SIGNING_PASSWORD' --key-pass 'env:RIXU_APK_SIGNING_PASSWORD' --out $signed $aligned
   Checked $java -jar $apksigner verify --verbose $signed
   Checked (Join-Path $tools 'zipalign.exe') -c -P 16 4 $signed
-  $artifact = Join-Path $out '日序.apk'
+  $package = Get-Content -LiteralPath (Join-Path $source 'package.json') -Raw | ConvertFrom-Json
+  $artifact = Join-Path $out ('Rixu-Android-' + $package.version + '.apk')
   Move-Item -LiteralPath $signed -Destination $artifact -Force
   Get-Item -LiteralPath $artifact | Select-Object FullName,Length
 } finally {

@@ -8,6 +8,7 @@
   <link rel="icon" href="mark.svg">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="journal.css">
+  <link rel="stylesheet" href="modules.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
@@ -33,6 +34,8 @@
     <div id="focus-grip" class="focus-grip"><img src="mark.svg" alt=""><span>番茄钟</span></div>
     <button type="button" data-action="focus-open" aria-label="打开番茄钟"><strong id="float-clock"></strong><small id="float-task"></small></button>
   </aside>
+  <nav id="bottom-navigation" aria-label="主要导航" hidden></nav>
+  <dialog id="completion" class="dialog completion-dialog" aria-labelledby="completion-title"></dialog>
   <dialog id="focus-finish" class="dialog" aria-labelledby="focus-finish-title"></dialog>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

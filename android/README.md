@@ -8,6 +8,6 @@ APK 支持 Android 8.0 及以上的 arm64-v8a 和 x86_64 设备。WebView 复用
 
 1. 安装 JDK 17 或以上，以及 Android SDK Platform 35、Build Tools 35.0.0、NDK r28c。
 2. 将工具按构建脚本的路径放入 `dist/.android-toolchain`。解压 [Node.js Mobile 24.22.1-0 Android Lite](https://github.com/fogtape/nodejs-mobile/releases/tag/v24.22.1-0) 到其中的 `mobile` 目录并核对发布页的 SHA-256。`-Jdk` 和 `-NodeRuntime` 可指定其他位置。
-3. 在仓库运行 `npm ci` 和 `pwsh -File android/build-apk.ps1`，得到 `dist/日序.apk`。包含非 ASCII 路径时，可在临时 ASCII 盘符或目录下构建，以兼容 Windows 版 Android 工具。
+3. 在仓库运行 `npm ci` 和 `pwsh -File android/build-apk.ps1`，得到 `dist/Rixu-Android-版本.apk`。包含非 ASCII 路径时，可在临时 ASCII 盘符或目录下构建，以兼容 Windows 版 Android 工具。
 
 构建首次生成设备签名，保存在忽略的 `dist/.android-signing`。更新 APK 时使用相同签名，密钥库与密码应分别安全备份。程序通过 HTTPS 访问 Supabase 和用户选择的模型服务。外部模型会接收本次指令及相关上下文，账单外部分类须在导入时单独勾选。
